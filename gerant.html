@@ -976,13 +976,15 @@ async function loadAll(){
     sb.from('attachments').select('id,kind,ref_id,name,created_at').order('created_at',{ascending:false}),
     sb.from('assets').select('*').order('date',{ascending:false}),
     sb.from('loans').select('*').order('start_date',{ascending:false}),
-    sb.from('loan_payments').select('*').order('date',{ascending:false})
+    sb.from('loan_payments').select('*').order('date',{ascending:false}),
+    sb.from('dividendes').select('*').order('date',{ascending:false})
   ]);
   var err = r.slice(0,11).find(function(x){return x.error;});
   if(err){ toast("Erreur de chargement."); console.error(err.error); }
   var profs = r[0].data||[];
   S.people = profs;
   S.clients = profs.filter(function(p){return p.role==='client';});
+  S.actionnaires = profs.filter(function(p){return p.role==='actionnaire';});
   S.products = r[1].data||[];
   S.orders = r[2].data||[];
   S.deliveries = r[3].data||[];
@@ -998,6 +1000,7 @@ async function loadAll(){
   S.assets = (r[13]&&r[13].data)||[];
   S.loans = (r[14]&&r[14].data)||[];
   S.loanPayments = (r[15]&&r[15].data)||[];
+  S.dividendes = (r[16]&&r[16].data)||[];
   if(!err){ cacheSnap(); }
   applyPendingToState();
 }
@@ -1012,7 +1015,7 @@ function render(){
   var ha=document.getElementById("headAv"); if(ha) ha.textContent=ME?initials(ME.full_name):"";
   if(currentId){ root.innerHTML=renderClient(currentId); return; }
   root.innerHTML = view==="home"?renderHome() : view==="clients"?renderClients() : view==="orders"?renderOrders()
-    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : renderCatalog();
+    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : view==="actionnaires"?renderActionnaires() : renderCatalog();
 }
 function renderMenu(){
   var admin=isAdmin();
@@ -1047,6 +1050,11 @@ function renderMenu(){
 
   h+=sec("Fiscalité");
   h+='<button class="m-card" data-salsim="1"><span class="m-ic blue">'+(MENU_IC.profit||'')+'</span><span class="m-main"><span class="m-name">Charges sur salaires</span><span class="m-sub">Simulateur : ITS, versement forfaitaire, taxe d\'apprentissage</span></span><span class="m-chev">›</span></button>';
+
+  if(admin){
+    h+=sec("Société");
+    h+='<button class="m-card" data-go="actionnaires"><span class="m-ic gold">'+(MENU_IC.profit||'')+'</span><span class="m-main"><span class="m-name">Actionnaires</span><span class="m-sub">Comptes, parts, dividendes & accès au portail</span></span><span class="m-chev">›</span></button>';
+  }
 
   if(admin){
     h+=sec("Comptabilité");
@@ -2551,6 +2559,139 @@ function rcGen(){ rcSync(); if(RC.amount<=0){ toast("Indiquez un montant."); ret
   genReceiptStandalonePDF({name:RC.name, phone:RC.phone, date:RC.date||today(), amount:RC.amount, objet:RC.objet, method:(RC.method==='banque')?'Banque':'Espèces (caisse)'});
 }
 
+/* ===== ACTIONNAIRES ===== */
+function partsTotal(){ return (S.actionnaires||[]).reduce(function(a,x){return a+(Number(x.parts)||0);},0); }
+function divOf(id){ return (S.dividendes||[]).filter(function(d){return d.actionnaire_id===id;}); }
+function renderActionnaires(){
+  var list=S.actionnaires||[], tp=partsTotal();
+  var h='<button class="add-link" data-go="menu" style="margin:2px 0 12px">‹ Gestion</button>';
+  h+='<div class="greet" style="margin-bottom:4px"><h1 class="g-t">Actionnaires</h1></div>';
+  h+='<p class="view-sub">Comptes associés, parts, dividendes et accès au portail actionnaires.</p>';
+  h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px">'
+    +'<div><div style="font-weight:700;color:var(--green)">Rapport aux actionnaires</div><div style="color:var(--muted);font-size:12px;margin-top:2px">Publie les chiffres globaux (CA, résultat, trésorerie) visibles dans le portail</div></div>'
+    +'<button class="btn btn-green" style="flex:none;padding:10px 16px" data-actpub="1">Publier</button></div>';
+  h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 2px 8px"><div class="sec-lab" style="margin:0">'+list.length+' actionnaire(s) · '+rnd(tp)+' parts</div><button class="btn btn-gold" style="flex:none;padding:8px 14px" data-actnew="1">+ Ajouter</button></div>';
+  h+='<div class="clist">';
+  if(!list.length) h+='<div class="item-empty">Aucun actionnaire. Touchez « + Ajouter ».</div>';
+  list.forEach(function(a){
+    var pct=tp>0?(100*(Number(a.parts)||0)/tp):0, active=!!a.auth_user_id;
+    h+='<button class="c-card" data-actsheet="'+a.id+'"><div class="c-main"><div class="c-name">'+esc(a.full_name||"Associé")+'</div><div class="c-meta">'+rnd(a.parts||0)+' parts · '+pct.toFixed(1)+' %'+(active?' · accès actif':' · pas d\'accès')+'</div></div><span class="solde ok" style="color:var(--green);font-size:18px">›</span></button>';
+  });
+  h+='</div>';
+  return h;
+}
+function actionnaireSheet(id){
+  var a=(S.actionnaires||[]).find(function(x){return x.id===id;}); if(!a) return;
+  var tp=partsTotal(), pct=tp>0?(100*(Number(a.parts)||0)/tp):0, active=!!a.auth_user_id;
+  var divs=divOf(id), divTot=divs.reduce(function(s,d){return s+(Number(d.amount)||0);},0);
+  var divHtml=divs.map(function(d){ return '<div class="item"><div class="body"><div class="top"><span class="lab">'+fmtDate(d.date)+(d.note?(' · '+esc(d.note)):'')+'</span><span class="amt tnum">'+money(d.amount)+'</span></div></div><button class="c-enc" data-actdivdel="'+d.id+'" style="background:none;border:none;color:var(--crit);font-size:16px">✕</button></div>'; }).join('')||'<div class="item-empty">Aucun dividende enregistré.</div>';
+  openSheet('<h3>'+esc(a.full_name||"Associé")+'</h3>'
+    +'<div class="info-row"><span class="k">Parts</span><b class="tnum">'+rnd(a.parts||0)+'  ·  '+pct.toFixed(1)+' %</b></div>'
+    +(a.phone?'<div class="info-row"><span class="k">Téléphone</span><span>'+esc(a.phone)+'</span></div>':'')
+    +'<div class="info-row"><span class="k">Dividendes versés</span><b class="tnum">'+money(divTot)+'</b></div>'
+    +'<div style="margin:12px 0 4px;display:flex;gap:8px;flex-wrap:wrap">'
+      +'<button class="btn btn-ghost" style="flex:1" data-actedit="'+id+'">Modifier</button>'
+      +'<button class="btn btn-gold" style="flex:1" data-actpin="'+id+'">'+(active?"Changer le PIN":"Créer l\'accès")+'</button></div>'
+    +(active?'<button class="btn btn-ghost btn-block" data-actrm="'+id+'" style="margin-bottom:8px">Retirer l\'accès au portail</button>':'')
+    +'<div class="menu-sec first">Dividendes</div>'
+    +'<div class="card"><div class="items">'+divHtml+'</div></div>'
+    +'<button class="btn btn-ghost btn-block" data-actdivadd="'+id+'" style="margin:8px 0 10px">+ Enregistrer un dividende</button>'
+    +'<button class="btn btn-danger btn-block" data-actdel="'+id+'">Supprimer l\'actionnaire</button>');
+}
+function actionnaireForm(a){
+  a=a||{};
+  openSheet('<h3>'+(a.id?'Modifier l\'actionnaire':'Nouvel actionnaire')+'</h3>'
+    +fld("Nom complet","text","a_name",a.full_name||"","Nom de l'associé")
+    +fld("Téléphone","text","a_phone",a.phone||"","Pour la connexion au portail")
+    +fld("Nombre de parts","number","a_parts",(a.parts||''),"0")
+    +'<p class="view-sub" style="margin:2px 2px 0;font-size:12px">Le % du capital est calculé automatiquement sur le total des parts.</p>'
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-actsave="'+(a.id||"")+'">Enregistrer</button></div>');
+}
+async function saveActionnaire(id){
+  if(needsOnline()) return;
+  var name=V("a_name"); if(!name){ toast("Le nom est obligatoire."); return; }
+  var data={full_name:name, phone:V("a_phone"), parts:Number(V("a_parts"))||0};
+  var res;
+  if(id) res=await sb.from('profiles').update(data).eq('id',id);
+  else { data.role='actionnaire'; res=await sb.from('profiles').insert(data); }
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  closeSheet(); toast(id?"Actionnaire mis à jour":"Actionnaire ajouté"); await refresh();
+}
+function actPinForm(id){
+  var a=(S.actionnaires||[]).find(function(x){return x.id===id;})||{};
+  openSheet('<h3>Accès au portail</h3>'
+    +'<p class="view-sub" style="margin:0 0 10px">L\'actionnaire se connecte avec son téléphone et un code à 6 chiffres.</p>'
+    +fld("Téléphone","text","apin_phone",a.phone||"","Ex : 622 00 00 00")
+    +fld("Code PIN (6 chiffres)","text","apin_code","","••••••")
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-actsavepin="'+id+'">Enregistrer</button></div>');
+}
+async function saveActPin(id){
+  if(needsOnline()) return;
+  var phone=normPhone(V("apin_phone")), pin=V("apin_code").replace(/\D/g,"");
+  if(phone.length<6){ toast("Numéro invalide."); return; }
+  if(pin.length<6){ toast("Le PIN doit avoir 6 chiffres."); return; }
+  toast("Enregistrement…");
+  var res=await sb.functions.invoke('actionnaire-access',{ body:{ action:'set', actionnaire_id:id, phone:phone, pin:pin } });
+  var e=fnError(res); if(e){ toast("Erreur : "+e); return; }
+  closeSheet(); toast("Accès enregistré ✓"); await refresh();
+}
+function removeActAccess(id){
+  if(needsOnline()) return;
+  openSheet('<h3>Retirer l\'accès ?</h3><p style="color:var(--muted);font-size:14px;margin:0 0 16px">L\'actionnaire ne pourra plus se connecter au portail. Son compte et ses dividendes restent conservés.</p><div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-danger" id="confRmA">Retirer</button></div>');
+  document.getElementById("confRmA").addEventListener("click",async function(){
+    closeSheet(); toast("…");
+    var res=await sb.functions.invoke('actionnaire-access',{ body:{ action:'remove', actionnaire_id:id } });
+    var e=fnError(res); if(e){ toast("Erreur : "+e); return; }
+    toast("Accès retiré"); await refresh();
+  });
+}
+function actDivForm(id){
+  openSheet('<h3>Nouveau dividende</h3>'
+    +fld("Montant (GNF)","number","ad_amount","","0")
+    +'<div class="field-row">'+fld("Date","date","ad_date",today(),"")+fld("Note","text","ad_note","","Ex : 2026")+'</div>'
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-actdivsave="'+id+'">Enregistrer</button></div>');
+}
+async function saveActDiv(id){
+  if(needsOnline()) return;
+  var amt=Number(V("ad_amount"))||0; if(amt<=0){ toast("Indiquez un montant."); return; }
+  var res=await sb.from('dividendes').insert({actionnaire_id:id, amount:amt, date:V("ad_date")||today(), note:V("ad_note")});
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  closeSheet(); toast("Dividende enregistré ✓"); await refresh();
+}
+async function delActDiv(did){
+  if(needsOnline()) return;
+  var res=await sb.from('dividendes').delete().eq('id',did);
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  closeSheet(); toast("Dividende supprimé"); await refresh();
+}
+function delActionnaire(id){
+  if(needsOnline()) return;
+  openSheet('<h3>Supprimer cet actionnaire ?</h3><p style="color:var(--muted);font-size:14px;margin:0 0 16px">Son compte, ses parts et ses dividendes seront supprimés. Action irréversible.</p><div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-danger" id="confDelA">Supprimer</button></div>');
+  document.getElementById("confDelA").addEventListener("click",async function(){
+    closeSheet();
+    var a=(S.actionnaires||[]).find(function(x){return x.id===id;});
+    if(a&&a.auth_user_id){ try{ await sb.functions.invoke('actionnaire-access',{body:{action:'remove',actionnaire_id:id}}); }catch(e){} }
+    var res=await sb.from('profiles').delete().eq('id',id);
+    if(res.error){ toast("Erreur : "+res.error.message); return; }
+    toast("Actionnaire supprimé"); await refresh();
+  });
+}
+async function publishRapport(){
+  if(needsOnline()) return;
+  var y=new Date().getFullYear(), yy=String(y);
+  function inY(d){ return d && String(d).slice(0,4)===yy; }
+  var ca=caYearTotal();
+  var ach=(S.stock||[]).filter(function(x){return x.kind==='entree'&&!isOpening(x)&&inY(x.date);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+  var dep=realExpenses().filter(function(x){return inY(x.date);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+  var resultat=ca-ach-dep;
+  var tz=treasury('all');
+  var row={id:1, ca_annee:ca, resultat:resultat, tresorerie:tz.total, capital:300000000, total_parts:partsTotal(), annee:y, updated_at:new Date().toISOString()};
+  toast("Publication…");
+  var res=await sb.from('actionnaire_rapport').upsert(row);
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  toast("Rapport publié aux actionnaires ✓");
+}
+
 /* ===== SIMULATEUR DE CHARGES SUR SALAIRES ===== */
 function salaireSimForm(){
   openSheet('<h3>Charges sur salaires</h3>'
@@ -3854,7 +3995,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -3885,6 +4026,18 @@ document.addEventListener("click",function(e){
   else if(d.rcedit!==undefined){ receiptStandaloneForm(false); }
   else if(d.pdfdl!==undefined){ _pdfDownload(); }
   else if(d.salsim!==undefined){ salaireSimForm(); }
+  else if(d.actnew!==undefined){ actionnaireForm(null); }
+  else if(d.actsheet!==undefined){ actionnaireSheet(d.actsheet); }
+  else if(d.actedit!==undefined){ actionnaireForm((S.actionnaires||[]).find(function(x){return x.id===d.actedit;})); }
+  else if(d.actsave!==undefined){ saveActionnaire(d.actsave); }
+  else if(d.actpin!==undefined){ actPinForm(d.actpin); }
+  else if(d.actsavepin!==undefined){ saveActPin(d.actsavepin); }
+  else if(d.actrm!==undefined){ removeActAccess(d.actrm); }
+  else if(d.actdivadd!==undefined){ actDivForm(d.actdivadd); }
+  else if(d.actdivsave!==undefined){ saveActDiv(d.actdivsave); }
+  else if(d.actdivdel!==undefined){ delActDiv(d.actdivdel); }
+  else if(d.actdel!==undefined){ delActionnaire(d.actdel); }
+  else if(d.actpub!==undefined){ publishRapport(); }
   else if(d.togglebal!==undefined){ hideBal=!hideBal; lsSet('bgb_hidebal',hideBal); render(); }
   else if(d.settheme!==undefined){ setTheme(d.settheme); }
   else if(d.anaper!==undefined){ anaPeriod=d.anaper; render(); }

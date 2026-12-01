@@ -1,0 +1,16 @@
+{
+  "name": "Bouliedou — Espace actionnaire",
+  "short_name": "Bouliedou",
+  "description": "Espace actionnaire Bouliedou : performance, participation et dividendes.",
+  "start_url": "/actionnaire",
+  "scope": "/actionnaire",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#06382C",
+  "theme_color": "#0C4A39",
+  "lang": "fr",
+  "icons": [
+    { "src": "/bgb-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/bgb-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
