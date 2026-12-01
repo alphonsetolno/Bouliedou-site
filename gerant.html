@@ -1045,6 +1045,9 @@ function renderMenu(){
   h+=sec("Documents");
   h+=mc("documents","Documents","Facture pro forma & reçu de paiement","gold");
 
+  h+=sec("Fiscalité");
+  h+='<button class="m-card" data-salsim="1"><span class="m-ic blue">'+(MENU_IC.profit||'')+'</span><span class="m-main"><span class="m-name">Charges sur salaires</span><span class="m-sub">Simulateur : ITS, versement forfaitaire, taxe d\'apprentissage</span></span><span class="m-chev">›</span></button>';
+
   if(admin){
     h+=sec("Comptabilité");
     h+=mc("export","Export comptable","Synthèse + journal SYSCOHADA","blue");
@@ -1171,6 +1174,7 @@ function renderHome(){
     h+=dashCard("Manque / Triage", money(lv.triageVal), "var(--crit)", "stock", (lv.triageKg>0?(rnd(lv.triageKg)+" kg perdus"):"aucun"), "var(--crit)");
     h+=dashCard("Paiement en avance", money(avancesTot), "var(--gold)", "clients", (avancesTot>0?"reçu d'avance (clients)":"aucun"), (avancesTot>0?"var(--gold-deep,#A87C2E)":"var(--ink)"));
     h+='</div>';
+    h+=fiscalPanel();
     return h;
   }
   /* --- Vue assistant (sans finances) --- */
@@ -1203,6 +1207,36 @@ function dashCard(label, value, color, go, sub, vcolor){
     +'<div class="dc-top"><span class="dc-lab">'+esc(label)+'</span><span class="dc-chev">›</span></div>'
     +'<div class="dc-val tnum" style="color:'+(vcolor||'var(--ink)')+'">'+value+'</div>'
     +(sub?'<div class="dc-sub">'+esc(sub)+'</div>':'')+'</button>';
+}
+/* ===== FISCALITÉ (TPU) ===== */
+function caYearTotal(){
+  var y=String(new Date().getFullYear());
+  return S.credits.filter(function(x){ return x.date && String(x.date).slice(0,4)===y; }).reduce(function(a,x){ return a+(Number(x.amount)||0); },0);
+}
+function itsMensuel(base){
+  base=Math.max(0, Number(base)||0);
+  var br=[[1000000,0],[2000000,0.05],[2000000,0.08],[5000000,0.10],[10000000,0.15],[Infinity,0.20]];
+  var t=0, rem=base;
+  for(var i=0;i<br.length && rem>0;i++){ var w=Math.min(rem,br[i][0]); t+=w*br[i][1]; rem-=w; }
+  return Math.round(t);
+}
+function fiscalPanel(){
+  var y=new Date().getFullYear(), ca=caYearTotal(), tpu=Math.round(ca*0.05);
+  var h='<div class="sec-lab">Fiscalité — Taxe Professionnelle Unique</div>';
+  h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:10px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px"><span style="color:var(--muted)">Chiffre d\'affaires '+y+'</span><b class="tnum">'+money(ca)+'</b></div>'
+    +'<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="color:var(--green);font-weight:700">TPU estimée (5 %)</span><b class="tnum" style="color:var(--green);font-size:18px">'+money(tpu)+'</b></div>'
+    +'<div style="color:var(--muted);font-size:12px;margin-top:6px;line-height:1.35">Estimation indicative (5 % du chiffre d\'affaires de l\'année). À déclarer et payer avant le 15 février '+(y+1)+'.</div>'
+  +'</div>';
+  if(ca>=1000000000){
+    h+='<div style="background:rgba(192,57,43,.08);border-left:3px solid var(--crit);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.4"><b style="color:var(--crit)">Seuil de 1 milliard atteint.</b> Sortie obligatoire de la TPU : passage à l\'impôt sur les sociétés (25 %), à la TVA (18 %), à l\'IMF et à la patente. Préparez le changement de régime (comptabilité Système normal SYSCOHADA).</div>';
+  } else if(ca>=800000000){
+    h+='<div style="background:rgba(214,158,46,.10);border-left:3px solid var(--gold);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.4"><b style="color:var(--gold-deep,#A87C2E)">CA proche du seuil de 1 milliard.</b> Au-delà, l\'entreprise quitte la TPU (IS + TVA + IMF). Anticipez la bascule.</div>';
+  }
+  if(ca>=500000000 && ca<1000000000){
+    h+='<div style="background:rgba(49,130,206,.08);border-left:3px solid var(--blue,#3182CE);border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.4"><b style="color:var(--blue,#3182CE)">CA au-dessus de 500 millions.</b> L\'option pour la TVA devient possible (elle entraîne alors l\'assujettissement à l\'impôt sur les sociétés).</div>';
+  }
+  return h;
 }
 
 /* produits qu'un client a réellement pris à crédit (distincts) */
@@ -2517,6 +2551,43 @@ function rcGen(){ rcSync(); if(RC.amount<=0){ toast("Indiquez un montant."); ret
   genReceiptStandalonePDF({name:RC.name, phone:RC.phone, date:RC.date||today(), amount:RC.amount, objet:RC.objet, method:(RC.method==='banque')?'Banque':'Espèces (caisse)'});
 }
 
+/* ===== SIMULATEUR DE CHARGES SUR SALAIRES ===== */
+function salaireSimForm(){
+  openSheet('<h3>Charges sur salaires</h3>'
+    +'<p class="view-sub" style="margin:0 0 10px">Simulateur indicatif, pour un mois : cotisation CNSS, impôt du salarié (ITS) et charges de l\'employeur.</p>'
+    +'<div class="field"><label for="sal_brut">Salaire brut mensuel (GNF)</label><input id="sal_brut" type="number" inputmode="numeric" min="0" value="" placeholder="0" oninput="salSimLive()"></div>'
+    +'<div id="sal_out">'+salSimHtml(0)+'</div>'
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Fermer</button></div>');
+}
+function salSimLive(){ var b=Number((document.getElementById('sal_brut')||{}).value)||0; var o=document.getElementById('sal_out'); if(o) o.innerHTML=salSimHtml(b); }
+function salSimHtml(brut){
+  brut=Math.max(0,Number(brut)||0);
+  var PLAF=2500000;
+  var cnssBase=Math.min(brut,PLAF);
+  var cnssSal=Math.round(cnssBase*0.05), cnssEmp=Math.round(cnssBase*0.18);
+  var base=Math.max(0,brut-cnssSal), its=itsMensuel(base), net=Math.max(0,brut-cnssSal-its);
+  var vf=Math.round(base*0.06), ta=Math.round(base*0.02), form=Math.round(base*0.015);
+  var patTot=cnssEmp+vf+ta+form, cout=brut+patTot;
+  function row(l,v,col,strong){ return '<div style="display:flex;justify-content:space-between;align-items:baseline;padding:4px 0'+(strong?';border-top:1px solid var(--line);margin-top:3px;padding-top:7px':'')+'"><span style="color:'+(col&&strong?col:'var(--muted)')+(strong?';font-weight:700':'')+'">'+l+'</span><b class="tnum"'+(col?' style="color:'+col+'"':'')+'>'+money(v)+'</b></div>'; }
+  var h='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin:4px 0 12px">';
+  h+='<div style="font-weight:700;color:var(--green);margin-bottom:2px">Salarié</div>';
+  h+=row('Salaire brut mensuel', brut, null, false);
+  h+=row('Cotisation sociale CNSS (5 %)', cnssSal, 'var(--crit)', false);
+  h+=row('Base imposable (brut − CNSS)', base, null, false);
+  h+=row('ITS (barème progressif)', its, 'var(--crit)', false);
+  h+=row('Net à payer au salarié', net, 'var(--green)', true);
+  h+='<div style="font-weight:700;color:var(--green);margin:10px 0 2px">Charges de l\'employeur</div>';
+  h+=row('Cotisation sociale CNSS (18 %)', cnssEmp, null, false);
+  h+=row('Versement forfaitaire (6 %)', vf, null, false);
+  h+=row('Taxe d\'apprentissage (2 %)', ta, null, false);
+  h+=row('Contribution formation (1,5 %)', form, null, false);
+  h+=row('Total charges patronales', patTot, 'var(--gold-deep,#A87C2E)', true);
+  h+=row('Coût total pour l\'entreprise', cout, 'var(--ink)', true);
+  h+='<div style="color:var(--muted);font-size:11.5px;margin-top:8px;line-height:1.35">CNSS : 23 % sur une assiette plafonnée à 2 500 000 GNF (18 % employeur + 5 % salarié). La part salariale est déduite avant l\'ITS. ITS et taxes sur salaires à reverser avant le 10 du mois suivant ; taxe d\'apprentissage due pour les employeurs de moins de 30 salariés.</div>';
+  h+='</div>';
+  return h;
+}
+
 /* ===== SAUVEGARDE / EXPORT CSV ===== */
 function csvDownload(name,rows){
   var sep=";", BOM="﻿";
@@ -3783,7 +3854,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -3813,6 +3884,7 @@ document.addEventListener("click",function(e){
   else if(d.pfedit!==undefined){ proformaForm(false); }
   else if(d.rcedit!==undefined){ receiptStandaloneForm(false); }
   else if(d.pdfdl!==undefined){ _pdfDownload(); }
+  else if(d.salsim!==undefined){ salaireSimForm(); }
   else if(d.togglebal!==undefined){ hideBal=!hideBal; lsSet('bgb_hidebal',hideBal); render(); }
   else if(d.settheme!==undefined){ setTheme(d.settheme); }
   else if(d.anaper!==undefined){ anaPeriod=d.anaper; render(); }
