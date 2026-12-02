@@ -2634,8 +2634,8 @@ function renderActionnaires(){
   h+='<div class="greet" style="margin-bottom:4px"><h1 class="g-t">Actionnaires</h1></div>';
   h+='<p class="view-sub">Comptes associés, parts, dividendes et accès au portail actionnaires.</p>';
   h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px">'
-    +'<div><div style="font-weight:700;color:var(--green)">Rapport aux actionnaires</div><div style="color:var(--muted);font-size:12px;margin-top:2px">Publie les chiffres globaux (CA, résultat, trésorerie) visibles dans le portail</div></div>'
-    +'<button class="btn btn-green" style="flex:none;padding:10px 16px" data-actpub="1">Publier</button></div>';
+    +'<div><div style="font-weight:700;color:var(--green)">Rapport aux actionnaires</div><div style="color:var(--muted);font-size:12px;margin-top:2px">Mise à jour <b>automatique</b> du portail à chaque ouverture de l\'app et à chaque opération. Bouton facultatif pour publier à l\'instant.</div></div>'
+    +'<button class="btn btn-ghost" style="flex:none;padding:10px 16px" data-actpub="1">Publier</button></div>';
   h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:12px">'
     +'<div style="font-weight:700;color:var(--green);margin-bottom:2px">Rapport hebdomadaire complet</div>'
     +'<div style="color:var(--muted);font-size:12px;margin-bottom:10px">Toutes les opérations à jour : clients, fournisseurs, historiques, dépenses, recettes, stock et synthèse.</div>'
@@ -2759,8 +2759,18 @@ function stockRapport(){
   });
   return {categories:Object.keys(cats).map(function(k){return cats[k];}), totalValeur:totalVal};
 }
-async function publishRapport(){
-  if(needsOnline()) return;
+var _lastAutoPub=0;
+function autoPublish(){
+  try{
+    if(!isAdmin()||!navigator.onLine) return;
+    if(!(S.actionnaires&&S.actionnaires.length)) return;
+    var now=Date.now(); if(now-_lastAutoPub<40000) return; _lastAutoPub=now;
+    publishRapport(true).catch(function(){});
+  }catch(e){}
+}
+async function publishRapport(silent){
+  if(!silent && needsOnline()) return;
+  if(silent && !navigator.onLine) return;
   var yN=curEx();
   var e=exerciceData(yN);                 // ventes, achats, depenses, benef
   var tz=treasury('all');                 // caisse / banque de l'exercice actif
@@ -2782,10 +2792,10 @@ async function publishRapport(){
     impot_tpu:impot, interet_banque:Math.round(interetBanque), interet_net:interetNet
   };
   var row={id:1, ca_annee:Math.round(e.ventes), resultat:interetNet, tresorerie:Math.round(tz.total), capital:300000000, total_parts:partsTotal(), annee:yN, updated_at:new Date().toISOString(), details:details};
-  toast("Publication…");
+  if(!silent) toast("Publication…");
   var res=await sb.from('actionnaire_rapport').upsert(row);
-  if(res.error){ toast("Erreur : "+res.error.message); return; }
-  toast("Rapport publié aux actionnaires ✓");
+  if(res.error){ if(!silent) toast("Erreur : "+res.error.message); return; }
+  if(!silent) toast("Rapport publié aux actionnaires ✓");
 }
 /* ----- Rapport hebdomadaire complet (toutes les opérations) ----- */
 function _rhSort(a,b){ return String(b.date||"").localeCompare(String(a.date||"")); }
@@ -4296,7 +4306,7 @@ document.addEventListener("click",function(e){
 });
 document.addEventListener("input",function(e){ if(e.target.id==="searchInput"){ search=e.target.value; render(); var si=document.getElementById("searchInput"); if(si){ si.focus(); si.setSelectionRange(si.value.length,si.value.length);} } });
 
-async function refresh(){ await loadAll(); render(); }
+async function refresh(){ await loadAll(); render(); autoPublish(); }
 
 async function saveClient(id){
   if(needsOnline()) return;
@@ -4485,6 +4495,7 @@ async function enterApp(){
       }
       ME=pr.data; ROLE=pr.data.role; cacheMe();
       await loadAll();
+      autoPublish();
       okBoot=true;
     }catch(e){
       if(NET.uid){ var me=cachedMe(NET.uid); if(me){ ME=me; ROLE=me.role; restoreSnap(NET.uid); applyPendingToState(); okBoot=true; } }
