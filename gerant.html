@@ -512,7 +512,7 @@ function isNetErr(err){
 }
 async function applyOp(op){ return await sb.from(op.table).insert(op.payload); }
 async function saveOp(op){
-  if(op&&({credits:1,payments:1,expenses:1,deliveries:1})[op.table]){
+  if(op&&({credits:1,payments:1,expenses:1,deliveries:1,stock_entries:1,assets:1})[op.table]){
     if(exClosed(curEx())) return {error:"Exercice "+curEx()+" clôturé (lecture seule). Basculez sur un exercice ouvert."};
     if(op.payload && op.payload.exercice==null) op.payload.exercice=curEx();
   }
@@ -1173,7 +1173,7 @@ function renderHome(){
     var caPer  = S.credits.filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
     var encPer = S.payments.filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
     var depPer = realExpenses().filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-    var achPer = S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&(Number(String(x.date||'').slice(0,4))||curEx())===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+    var achPer = S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
     var amPer = amortCharge(per), loanIntPer = loanInterestCharge(per);
     var benefPer = caPer - achPer - depPer - amPer - loanIntPer;
     var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
@@ -3096,7 +3096,7 @@ async function saveAsset(){
   if(needsOnline()) return;
   var cost=Number(V("as_cost"))||0; if(cost<=0){ toast("Indiquez la valeur d\'achat."); return; }
   var yrs=Math.max(1,Math.round(Number(V("as_years"))||1));
-  var data={name:V("as_name")||null, category:V("as_cat")||"materiel", cost:cost, years:yrs, date:V("as_date")||today(), method:V("as_method")||'caisse', note:V("as_note")||null, created_by:curUid()};
+  var data={name:V("as_name")||null, category:V("as_cat")||"materiel", cost:cost, years:yrs, date:V("as_date")||today(), method:V("as_method")||'caisse', exercice:curEx(), note:V("as_note")||null, created_by:curUid()};
   var res=await sb.from('assets').insert(data);
   if(res.error){ toast("Erreur : "+res.error.message); return; }
   closeSheet(); toast("Immobilisation enregistrée ✓"); await refresh();
@@ -3780,7 +3780,7 @@ function exerciceData(y){
   y=Number(y);
   var ventes=S.credits.filter(function(x){return rowEx(x)===y;}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var encaisse=S.payments.filter(function(x){return rowEx(x)===y;}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-  var achats=S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&inYear(x.date,y);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+  var achats=S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&rowEx(x)===y;}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var exps=realExpenses().filter(function(x){return rowEx(x)===y;});
   var depenses=exps.reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var byCat={}; exps.forEach(function(x){ var k=x.category||'autre'; byCat[k]=(byCat[k]||0)+(Number(x.amount)||0); });
