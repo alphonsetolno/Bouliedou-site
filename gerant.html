@@ -2759,6 +2759,18 @@ function stockRapport(){
   });
   return {categories:Object.keys(cats).map(function(k){return cats[k];}), totalValeur:totalVal};
 }
+/* Exercice de référence pour les actionnaires : l'activité des parts démarre en 2027.
+   On prend l'exercice réel le plus récent (≥ 2027), jamais l'année de test 2026. */
+var EX_ACTIONNAIRES=2027;
+function rapportExercice(){
+  var ys=exYears().filter(function(y){ return y>=EX_ACTIONNAIRES; });
+  var open=ys.filter(function(y){ return !exClosed(y); });
+  if(open.length) return Math.max.apply(null,open);
+  if(ys.length) return Math.max.apply(null,ys);
+  return EX_ACTIONNAIRES;
+}
+/* exécute fn en considérant un exercice donné comme actif (restauré ensuite) */
+function underEx(y, fn){ var s=exYear; exYear=String(y); try{ return fn(); } finally{ exYear=s; } }
 var _lastAutoPub=0;
 function autoPublish(){
   try{
@@ -2771,27 +2783,29 @@ function autoPublish(){
 async function publishRapport(silent){
   if(!silent && needsOnline()) return;
   if(silent && !navigator.onLine) return;
-  var yN=curEx();
-  var e=exerciceData(yN);                 // ventes, achats, depenses, benef
-  var tz=treasury('all');                 // caisse / banque de l'exercice actif
-  var sr=stockRapport();                  // stock par catégorie au prix de vente
-  var detFour=supplierDebtTotal(), lt=loansTotals(), detBanque=lt.restant;
-  var dettesClients=S.clients.reduce(function(a,c){return a+(Number(totals(c.id).du)||0);},0);
-  var benefBrut=e.ventes-e.achats-e.depenses;
-  var impot=Math.round((Number(e.ventes)||0)*0.05);   // TPU 5 % du CA
-  var interetBanque=(S.loanPayments||[]).filter(function(x){return (Number(String(x.date||'').slice(0,4))||yN)===yN;}).reduce(function(a,x){return a+(Number(x.interest)||0);},0);
-  var interetNet=Math.round(benefBrut-impot-interetBanque);
-  var details={
-    banque:Math.round(tz.banque), caisse:Math.round(tz.caisse),
-    stock:sr.categories.map(function(c){return {name:c.name, su:c.su, poids:Math.round(c.poids), valeur:Math.round(c.valeur)};}),
-    stock_total:Math.round(sr.totalValeur),
-    depenses:Math.round(e.depenses),
-    dettes_fournisseurs:Math.round(detFour), dettes_banque:Math.round(detBanque), dettes_entreprise:Math.round(detFour+detBanque),
-    dettes_clients:Math.round(dettesClients),
-    ca:Math.round(e.ventes), achats:Math.round(e.achats), benef_brut:Math.round(benefBrut),
-    impot_tpu:impot, interet_banque:Math.round(interetBanque), interet_net:interetNet
-  };
-  var row={id:1, ca_annee:Math.round(e.ventes), resultat:interetNet, tresorerie:Math.round(tz.total), capital:300000000, total_parts:partsTotal(), annee:yN, updated_at:new Date().toISOString(), details:details};
+  var yN=rapportExercice();               // exercice des actionnaires (2027+)
+  var row=underEx(yN, function(){
+    var e=exerciceData(yN);               // ventes, achats, depenses, benef
+    var tz=treasury('all');               // caisse / banque de l'exercice actionnaires
+    var sr=stockRapport();                // stock par catégorie au prix de vente
+    var detFour=supplierDebtTotal(), lt=loansTotals(), detBanque=lt.restant;
+    var dettesClients=S.clients.reduce(function(a,c){return a+(Number(totals(c.id).du)||0);},0);
+    var benefBrut=e.ventes-e.achats-e.depenses;
+    var impot=Math.round((Number(e.ventes)||0)*0.05);   // TPU 5 % du CA
+    var interetBanque=(S.loanPayments||[]).filter(function(x){return (Number(String(x.date||'').slice(0,4))||yN)===yN;}).reduce(function(a,x){return a+(Number(x.interest)||0);},0);
+    var interetNet=Math.round(benefBrut-impot-interetBanque);
+    var details={
+      banque:Math.round(tz.banque), caisse:Math.round(tz.caisse),
+      stock:sr.categories.map(function(c){return {name:c.name, su:c.su, poids:Math.round(c.poids), valeur:Math.round(c.valeur)};}),
+      stock_total:Math.round(sr.totalValeur),
+      depenses:Math.round(e.depenses),
+      dettes_fournisseurs:Math.round(detFour), dettes_banque:Math.round(detBanque), dettes_entreprise:Math.round(detFour+detBanque),
+      dettes_clients:Math.round(dettesClients),
+      ca:Math.round(e.ventes), achats:Math.round(e.achats), benef_brut:Math.round(benefBrut),
+      impot_tpu:impot, interet_banque:Math.round(interetBanque), interet_net:interetNet
+    };
+    return {id:1, ca_annee:Math.round(e.ventes), resultat:interetNet, tresorerie:Math.round(tz.total), capital:300000000, total_parts:partsTotal(), annee:yN, updated_at:new Date().toISOString(), details:details};
+  });
   if(!silent) toast("Publication…");
   var res=await sb.from('actionnaire_rapport').upsert(row);
   if(res.error){ if(!silent) toast("Erreur : "+res.error.message); return; }
@@ -2800,7 +2814,9 @@ async function publishRapport(silent){
 /* ----- Rapport hebdomadaire complet (toutes les opérations) ----- */
 function _rhSort(a,b){ return String(b.date||"").localeCompare(String(a.date||"")); }
 function rapportHebdoRows(){
-  var yN=curEx(), e=exerciceData(yN), tz=treasury('all'), sr=stockRapport(), lt=loansTotals();
+  var yN=rapportExercice(), _sEx=exYear; exYear=String(yN);
+  try{
+  var e=exerciceData(yN), tz=treasury('all'), sr=stockRapport(), lt=loansTotals();
   var dettesClients=S.clients.reduce(function(a,c){return a+(Number(totals(c.id).du)||0);},0);
   var benefBrut=e.ventes-e.achats-e.depenses, impot=Math.round((Number(e.ventes)||0)*0.05);
   var interetBanque=(S.loanPayments||[]).filter(function(x){return (Number(String(x.date||'').slice(0,4))||yN)===yN;}).reduce(function(a,x){return a+(Number(x.interest)||0);},0);
@@ -2847,6 +2863,7 @@ function rapportHebdoRows(){
   sr.categories.forEach(function(c){ r.push([c.name,Math.round(c.poids),c.su,Math.round(c.valeur)]); });
   r.push(["TOTAL STOCK","","",Math.round(sr.totalValeur)]);
   return r;
+  } finally { exYear=_sEx; }
 }
 function rhMarkToday(){ try{ localStorage.setItem('bgb_rh_'+today(),'1'); }catch(e){} }
 function rhReminder(){
