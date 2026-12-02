@@ -792,6 +792,7 @@ function sum(arr,f){ return arr.reduce(function(a,x){return a+(Number(f?x[f]:x.a
 function curEx(){ return Number(exYear)||new Date().getFullYear(); }
 function rowEx(x){ var e=Number(x&&x.exercice); if(e) return e; var d=x&&x.date; return d?(Number(String(d).slice(0,4))||curEx()):curEx(); }
 function exOf(arr){ var y=curEx(); return (arr||[]).filter(function(x){return rowEx(x)===y;}); }
+function loanEx(l){ var e=Number(l&&l.exercice); if(e) return e; return Number(String((l&&l.start_date)||'').slice(0,4))||curEx(); }
 function exStatus(y){ var r=(S.exercices||[]).find(function(x){return Number(x.year)===Number(y);}); return r?r.status:'ouvert'; }
 function exClosed(y){ return exStatus(y)==='cloture'; }
 function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year);}); return ys.length?Math.min.apply(null,ys):curEx(); }
@@ -3193,7 +3194,7 @@ function renderLoans(){
   list.forEach(function(l){
     var bal=loanBalance(l), nd=loanNextDue(l), paid=(S.loanPayments||[]).filter(function(x){return x.loan_id===l.id;}).length, nb=loanSchedule(l).length;
     h+='<div class="card"><div class="card-h"><h3>'+esc(l.lender||'Prêteur')+'</h3><span class="tnum" style="font-weight:800'+(bal<=0?';color:var(--good)':'')+'">'+(bal<=0?'Soldé ✓':money(bal))+'</span></div>'
-      +'<div class="sub" style="color:var(--muted);font-size:12.5px;margin-bottom:6px">'+money(l.principal)+' · '+rnd((Number(l.rate)||0)*100)+' %/an · '+esc(loanTypeLabel(l.rtype))+' · déblocage '+fmtDate(l.start_date)+'</div>'
+      +'<div class="sub" style="color:var(--muted);font-size:12.5px;margin-bottom:6px"><span style="display:inline-block;background:var(--neutral-bg);color:var(--neutral);font-weight:800;border-radius:6px;padding:1px 7px;margin-right:6px">Exercice '+loanEx(l)+'</span>'+money(l.principal)+' · '+rnd((Number(l.rate)||0)*100)+' %/an · '+esc(loanTypeLabel(l.rtype))+' · déblocage '+fmtDate(l.start_date)+'</div>'
       +'<div class="info-row"><span class="k">Capital restant dû</span><b class="tnum"'+(bal>0?' style="color:var(--crit)"':'')+'>'+money(bal)+'</b></div>'
       +'<div class="info-row"><span class="k">Échéances réglées</span><b class="tnum">'+paid+' / '+nb+'</b></div>';
     if(nd && bal>0){ h+='<div class="info-row"><span class="k">Prochaine échéance ('+fmtDate(nd.date)+')</span><b class="tnum">'+money(Math.round(nd.interest+nd.capital))+'</b></div>'
@@ -3215,14 +3216,15 @@ function loanForm(l){
     +'<div class="field-row">'+fld("Durée (années)","number","ln_years",(l.years!=null?l.years:"5"),"5")+fld("Date de déblocage","date","ln_date",(l.start_date||today()),"")+'</div>'
     +'<div class="field"><label for="ln_type">Mode de remboursement</label><select id="ln_type">'+types.map(function(t){return '<option value="'+t[0]+'"'+((l.rtype===t[0])?' selected':'')+'>'+t[1]+'</option>';}).join('')+'</select></div>'
     +methodField("ln_method",l.method||"banque")
-    +'<div class="hint" style="margin-top:-2px">L\'argent reçu entrera en trésorerie à la date de déblocage. Le mode de remboursement définit l\'échéancier (les intérêts et le capital à payer).</div>'
+    +(function(){ var cur=(l.exercice!=null?Number(l.exercice):loanEx(l)); var ys=exYears(); if(ys.indexOf(cur)<0) ys.push(cur); ys.sort(function(a,b){return b-a;}); return '<div class="field"><label for="ln_exercice">Exercice de rattachement</label><select id="ln_exercice">'+ys.map(function(y){return '<option value="'+y+'"'+((y===cur)?' selected':'')+'>'+y+'</option>';}).join('')+'</select></div>'; })()
+    +'<div class="hint" style="margin-top:-2px">L\'argent reçu entrera en trésorerie de l\'exercice choisi, à la date de déblocage. Le mode de remboursement définit l\'échéancier (les intérêts et le capital à payer).</div>'
     +area("Note","ln_note",(l.note||""),"")
     +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveloan="'+(l.id||"")+'">Enregistrer</button></div>');
 }
 async function saveLoan(id){
   if(needsOnline()) return;
   var P=Number(V("ln_principal"))||0; if(P<=0){ toast("Indiquez le montant."); return; }
-  var data={lender:V("ln_lender")||"Prêteur", principal:P, rate:(Number(V("ln_rate"))||0)/100, years:Math.max(1,Math.round(Number(V("ln_years"))||1)), rtype:V("ln_type")||'infine', start_date:V("ln_date")||today(), method:V("ln_method")||'banque', note:V("ln_note")||null};
+  var data={lender:V("ln_lender")||"Prêteur", principal:P, rate:(Number(V("ln_rate"))||0)/100, years:Math.max(1,Math.round(Number(V("ln_years"))||1)), rtype:V("ln_type")||'infine', start_date:V("ln_date")||today(), method:V("ln_method")||'banque', exercice:Number(V("ln_exercice"))||curEx(), note:V("ln_note")||null};
   var res;
   if(id){ res=await sb.from('loans').update(data).eq('id',id); }
   else { data.created_by=curUid(); res=await sb.from('loans').insert(data); }
