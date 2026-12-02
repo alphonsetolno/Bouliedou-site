@@ -442,7 +442,7 @@ var SUPABASE_KEY = "sb_publishable_HVqsBjVpMiOFKgYL88mu4g_5Vfw-jFu";
 var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 var ME=null, ROLE=null;
-var S={clients:[],products:[],orders:[],deliveries:[],credits:[],payments:[],categories:[],stock:[],expenses:[],rules:[],people:[],backups:[],redemptions:[]};
+var S={clients:[],products:[],orders:[],deliveries:[],credits:[],payments:[],categories:[],stock:[],expenses:[],rules:[],people:[],backups:[],redemptions:[],exercices:[],dividendes:[],actionnaires:[]};
 var view="home", currentId=null, search="", profitPeriod="month", actFilter="all", homePeriod="month", cashPeriod="month", anaPeriod="month", expMonth=null, exYear=String(new Date().getFullYear());
 var clientFilter="all", clientProd="", hideBal=lsGet('bgb_hidebal',false);
 /* petits pictogrammes (SVG) pour l'accueil et les clients */
@@ -512,6 +512,10 @@ function isNetErr(err){
 }
 async function applyOp(op){ return await sb.from(op.table).insert(op.payload); }
 async function saveOp(op){
+  if(op&&({credits:1,payments:1,expenses:1,deliveries:1})[op.table]){
+    if(exClosed(curEx())) return {error:"Exercice "+curEx()+" clôturé (lecture seule). Basculez sur un exercice ouvert."};
+    if(op.payload && op.payload.exercice==null) op.payload.exercice=curEx();
+  }
   if(navigator.onLine){
     try{
       var res=await applyOp(op);
@@ -784,9 +788,17 @@ function today(){ return new Date().toISOString().slice(0,10); }
 function fmtDate(d){ if(!d)return""; var p=String(d).slice(0,10).split("-"); return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:d; }
 function by(arr,id){ return arr.filter(function(x){return x.client_id===id;}); }
 function sum(arr,f){ return arr.reduce(function(a,x){return a+(Number(f?x[f]:x.amount)||0);},0); }
-function clientOpening(c){ return (c&&c.opening_debt!=null)?(Number(c.opening_debt)||0):0; }
-function openingDebtTotal(){ return S.clients.reduce(function(a,c){ return a+clientOpening(c); },0); }
-function totals(id){ var sales=sum(by(S.credits,id),'amount'), p=sum(by(S.payments,id),'amount'); var cl=S.clients.find(function(x){return x.id===id;}); var op=clientOpening(cl); var credit=op+sales; return {credit:credit,paye:p,du:Math.max(0,credit-p),avance:Math.max(0,p-credit),opening:op,sales:sales}; }
+/* --- EXERCICES : année active + filtrage --- */
+function curEx(){ return Number(exYear)||new Date().getFullYear(); }
+function rowEx(x){ var e=Number(x&&x.exercice); if(e) return e; var d=x&&x.date; return d?(Number(String(d).slice(0,4))||curEx()):curEx(); }
+function exOf(arr){ var y=curEx(); return (arr||[]).filter(function(x){return rowEx(x)===y;}); }
+function exStatus(y){ var r=(S.exercices||[]).find(function(x){return Number(x.year)===Number(y);}); return r?r.status:'ouvert'; }
+function exClosed(y){ return exStatus(y)==='cloture'; }
+function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year);}); return ys.length?Math.min.apply(null,ys):curEx(); }
+function exYears(){ var set={}; (S.exercices||[]).forEach(function(x){set[Number(x.year)]=1;}); [S.credits,S.payments,S.expenses,S.deliveries].forEach(function(a){(a||[]).forEach(function(x){var e=Number(x.exercice); if(e) set[e]=1;});}); set[curEx()]=1; return Object.keys(set).map(Number).sort(function(a,b){return b-a;}); }
+function clientOpening(c,y){ y=Number(y||curEx()); var o=(c&&c.openings)||{}; if(o[String(y)]!=null) return Number(o[String(y)])||0; return (y===baseEx() && c&&c.opening_debt!=null)?(Number(c.opening_debt)||0):0; }
+function openingDebtTotal(){ return S.clients.reduce(function(a,c){ return a+clientOpening(c,curEx()); },0); }
+function totals(id){ var cl=S.clients.find(function(x){return x.id===id;}); var sales=sum(exOf(by(S.credits,id)),'amount'), p=sum(exOf(by(S.payments,id)),'amount'); var op=clientOpening(cl,curEx()); var credit=op+sales; return {credit:credit,paye:p,du:Math.max(0,credit-p),avance:Math.max(0,p-credit),opening:op,sales:sales}; }
 /* --- dépenses réelles vs mouvements caisse↔banque --- */
 function isCashMove(x){ return x && x.category==='mouvement_cb'; }
 /* Paiement à un fournisseur (règle une dette) — sortie de caisse, mais PAS une charge d'exploitation */
@@ -977,7 +989,8 @@ async function loadAll(){
     sb.from('assets').select('*').order('date',{ascending:false}),
     sb.from('loans').select('*').order('start_date',{ascending:false}),
     sb.from('loan_payments').select('*').order('date',{ascending:false}),
-    sb.from('dividendes').select('*').order('date',{ascending:false})
+    sb.from('dividendes').select('*').order('date',{ascending:false}),
+    sb.from('exercices').select('*').order('year',{ascending:false})
   ]);
   var err = r.slice(0,11).find(function(x){return x.error;});
   if(err){ toast("Erreur de chargement."); console.error(err.error); }
@@ -1001,6 +1014,8 @@ async function loadAll(){
   S.loans = (r[14]&&r[14].data)||[];
   S.loanPayments = (r[15]&&r[15].data)||[];
   S.dividendes = (r[16]&&r[16].data)||[];
+  S.exercices = (r[17]&&r[17].data)||[];
+  if(exYears().indexOf(curEx())<0){ var _ys=exYears(); exYear=String(_ys.length?_ys[0]:new Date().getFullYear()); }
   if(!err){ cacheSnap(); }
   applyPendingToState();
 }
@@ -1148,15 +1163,16 @@ function renderHome(){
   var h='<div class="greet"><p class="g-hi">Bonjour '+(prenom?esc(prenom):'👋')+'</p><h1 class="g-t">Vue d\'ensemble</h1></div>';
   if(isAdmin()){
     var per=homePeriod, pl=perLabel(per);
-    var caPer  = S.credits.filter(function(x){return inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-    var encPer = S.payments.filter(function(x){return inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-    var depPer = expensesCharge(per);
-    var achPer = S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+    var caPer  = S.credits.filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+    var encPer = S.payments.filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+    var depPer = realExpenses().filter(function(x){return rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+    var achPer = S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&(Number(String(x.date||'').slice(0,4))||curEx())===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
     var amPer = amortCharge(per), loanIntPer = loanInterestCharge(per);
     var benefPer = caPer - achPer - depPer - amPer - loanIntPer;
-    var credit=sum(S.credits,'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(S.payments,'amount'));
+    var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
     var lv=stockLevels(), dette=supplierDebtTotal();
     var avancesTot=S.clients.reduce(function(a,c){ return a+(totals(c.id).avance||0); },0);
+    h+=exPill();
     h+=heroCard();
     h+=quickActions();
     /* Performance de la période */
@@ -1263,7 +1279,7 @@ function productsWithCredits(){
 function clientHasProduct(clientId, pid){ return by(S.credits, clientId).some(function(x){return x.product_id===pid;}); }
 function renderClients(){
   var n=S.clients.length;
-  var du=Math.max(0, sum(S.credits,'amount')+openingDebtTotal()-sum(S.payments,'amount'));
+  var du=Math.max(0, sum(exOf(S.credits),'amount')+openingDebtTotal()-sum(exOf(S.payments),'amount'));
   var h='<div class="cli-top"><h1>Clients</h1><span class="cli-count">'+n+'</span></div>';
   h+='<div class="search"><input id="searchInput" placeholder="Rechercher un client…" value="'+esc(search)+'"></div>';
   /* solde global à encaisser (mis en avant) */
@@ -2559,6 +2575,34 @@ function rcGen(){ rcSync(); if(RC.amount<=0){ toast("Indiquez un montant."); ret
   genReceiptStandalonePDF({name:RC.name, phone:RC.phone, date:RC.date||today(), amount:RC.amount, objet:RC.objet, method:(RC.method==='banque')?'Banque':'Espèces (caisse)'});
 }
 
+/* ===== EXERCICES (bascule / archives / nouvel exercice) ===== */
+function exPill(){
+  var y=curEx(), closed=exClosed(y);
+  return '<button data-exswitch="1" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--green-deep,#06382C);color:#fff;border:none;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer">'
+    +'<span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.15"><span style="font-size:11px;color:var(--gold-soft,#D8B65F);font-weight:700;letter-spacing:.08em;text-transform:uppercase">Exercice en cours</span><span style="font-family:\'Montserrat\';font-weight:800;font-size:17px">'+y+(closed?'  🔒 archivé':'')+'</span></span>'
+    +'<span style="background:rgba(255,255,255,.14);border-radius:9px;padding:7px 11px;font-size:12.5px;font-weight:700;white-space:nowrap">Changer ▾</span></button>';
+}
+function exerciceSwitcher(){
+  var ys=exYears(), cur=curEx(), nextY=(ys.length?Math.max.apply(null,ys):new Date().getFullYear())+1;
+  var rows=ys.map(function(y){
+    var closed=exClosed(y), active=(y===cur);
+    return '<button class="c-card" data-exset="'+y+'"><div class="c-main"><div class="c-name">Exercice '+y+(closed?'  🔒 archivé':'  · ouvert')+'</div><div class="c-meta">'+(active?'Affiché actuellement':(closed?'Consultation (lecture seule)':'Toucher pour saisir / consulter'))+'</div></div><span class="solde ok" style="color:var(--green);font-size:18px">'+(active?'✓':'›')+'</span></button>';
+  }).join('');
+  openSheet('<h3>Exercices</h3>'
+    +'<p class="view-sub" style="margin:0 0 10px">Basculez entre les années. Un exercice clôturé reste consultable en lecture seule ; les nouvelles opérations vont toujours dans l\'exercice ouvert affiché.</p>'
+    +'<div class="clist">'+rows+'</div>'
+    +(isAdmin()?'<button class="btn btn-gold btn-block" data-exnew="1" style="margin-top:10px">+ Démarrer l\'exercice '+nextY+'</button>':''));
+}
+function setExercice(y){ exYear=String(y); closeSheet(); window.scrollTo(0,0); render(); }
+async function nouvelExercice(){
+  if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
+  if(needsOnline()) return;
+  var ys=exYears(), nextY=(ys.length?Math.max.apply(null,ys):new Date().getFullYear())+1;
+  var res=await sb.from('exercices').upsert({year:nextY, status:'ouvert'});
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  exYear=String(nextY); closeSheet(); toast("Exercice "+nextY+" démarré ✓"); await refresh();
+}
+
 /* ===== ACTIONNAIRES ===== */
 function partsTotal(){ return (S.actionnaires||[]).reduce(function(a,x){return a+(Number(x.parts)||0);},0); }
 function divOf(id){ return (S.dividendes||[]).filter(function(d){return d.actionnaire_id===id;}); }
@@ -2794,7 +2838,7 @@ function exportFullBackup(){
     S.loanPayments.slice().sort(_bd).forEach(function(x){ var l=(S.loans||[]).find(function(y){return y.id===x.loan_id;}); r.push([x.date,(l?l.lender:""),Math.round(Number(x.interest)||0),Math.round(Number(x.capital)||0),payMethod(x)]); }); }
 
   var tz=treasury('all'), lv=stockLevels(), lt=loansTotals();
-  var credit=sum(S.credits,'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(S.payments,'amount'));
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
   sec("SOLDES À CE JOUR");
   r.push(["Poste","Montant"]);
   r.push(["Caisse (espèces)",Math.round(tz.caisse)]);
@@ -3143,7 +3187,7 @@ function syscoJournal(keys){
 /* Bilan simplifié SYSCOHADA (Actif / Passif), à la date du jour */
 function syscoBilan(){
   var tz=treasury('all'), lv=stockLevels();
-  var credit=sum(S.credits,'amount')+openingDebtTotal(), paye=sum(S.payments,'amount');
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), paye=sum(exOf(S.payments),'amount');
   var creances=Math.max(0,credit-paye);
   var avances=S.clients.reduce(function(a,c){ var t=totals(c.id); return a+Math.max(0,t.paye-t.credit); },0);
   var immo=assetsTotals().net, stock=lv.total;
@@ -3170,7 +3214,7 @@ function renderAccountingExport(){
   h+='<div class="hint" style="margin:6px 0 6px;font-weight:700;color:var(--muted)">… ou un mois précis&nbsp;:</div>';
   h+='<div class="perbar">'+recentMonths(6).map(function(k){return '<button class="perchip'+(k===expMonth?' on':'')+'" data-expmonth="'+k+'">'+esc(monthLabel(k))+'</button>';}).join('')+'</div>';
   var keys=expMonthSet(), a=acctRange(keys);
-  var credit=sum(S.credits,'amount')+openingDebtTotal(), paye=sum(S.payments,'amount'), du=Math.max(0,credit-paye);
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), paye=sum(exOf(S.payments),'amount'), du=Math.max(0,credit-paye);
   var tz=treasury('all'), dette=supplierDebtTotal();
   h+='<div class="card"><div class="card-h"><h3>Compte de résultat — '+esc(expLabel())+'</h3></div><div class="items">'
     +pline("701 · Ventes de marchandises", a.ventes, "var(--good)")
@@ -3214,7 +3258,7 @@ function exportMonthCSV(){
     else if(!isCashMove(x)){ var pm=Math.max(1,Math.round(Number(x.prepaid_months)||1)); r.push([mo(x.date),"Dépense",x.date,"",catLabel(x.category),x.label||"",Math.round(Number(x.amount)||0),payMethod(x),(pm>1?("payé d'avance, étalé sur "+pm+" mois"+(x.prepaid_start?(" dès "+x.prepaid_start):"")):"")]); }
   });
   var tot=acctRange(keys), tz=treasury('all');
-  var credit=sum(S.credits,'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(S.payments,'amount'));
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
   r.push([]);
   r.push(["RÉSUMÉ PAR MOIS — "+expLabel()]);
   r.push(["Mois","Ventes","Achats march.","Charges","Amortissements","Intérêts emprunt","Bénéfice","Encaissé","Payé fourn.","Apports","Retraits"]);
@@ -3258,7 +3302,7 @@ function exportMonthCSV(){
 }
 function printAccounting(){
   var keys=expMonthSet(), a=acctRange(keys), tz=treasury('all');
-  var credit=sum(S.credits,'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(S.payments,'amount')), dette=supplierDebtTotal();
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount')), dette=supplierDebtTotal();
   var perMois='';
   if(keys.length>1){
     perMois='<h2>Détail par mois</h2><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#6B7A70"><th style="text-align:left;padding:5px 6px;border-bottom:1px solid #E7E1CF">Mois</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Ventes</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Achats</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Charges</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Bénéfice</th></tr>'
@@ -3489,7 +3533,7 @@ async function saveGiftExpense(clientId, ruleId){
   if(rr.error){ toast("Erreur : "+rr.error.message); return; }
   // 2) enregistrer la dépense correspondante (si une valeur est indiquée)
   if(unitVal>0){
-    await sb.from('expenses').insert({category:'recompense_client', label:'Cadeau fidélité'+(r.gift_label?(' : '+r.gift_label):''), amount:unitVal*qty, date:d, method:'caisse',
+    await sb.from('expenses').insert({category:'recompense_client', exercice:curEx(), label:'Cadeau fidélité'+(r.gift_label?(' : '+r.gift_label):''), amount:unitVal*qty, date:d, method:'caisse',
       note:'Client : '+(c?c.full_name:'')+(p?(' · Produit : '+p.name):'')+' · '+qty+' cadeau(x)'});
   }
   closeSheet(); toast(qty+" cadeau(x) remis ✓"); await refresh();
@@ -3542,10 +3586,11 @@ function yearsPresent(){
   return Object.keys(set).sort().reverse();
 }
 function exerciceData(y){
-  var ventes=S.credits.filter(function(x){return inYear(x.date,y);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-  var encaisse=S.payments.filter(function(x){return inYear(x.date,y);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+  y=Number(y);
+  var ventes=S.credits.filter(function(x){return rowEx(x)===y;}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
+  var encaisse=S.payments.filter(function(x){return rowEx(x)===y;}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var achats=S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&inYear(x.date,y);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-  var exps=realExpenses().filter(function(x){return inYear(x.date,y);});
+  var exps=realExpenses().filter(function(x){return rowEx(x)===y;});
   var depenses=exps.reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var byCat={}; exps.forEach(function(x){ var k=x.category||'autre'; byCat[k]=(byCat[k]||0)+(Number(x.amount)||0); });
   return {ventes:ventes, encaisse:encaisse, achats:achats, depenses:depenses, benef:ventes-achats-depenses, byCat:byCat};
@@ -3606,8 +3651,12 @@ function renderExercice(){
   h+='<div class="hint" style="margin-top:12px;line-height:1.6">« Rapport à imprimer » ouvre une page propre : sur votre téléphone, choisissez « Imprimer » puis « Enregistrer en PDF » pour le garder ou l\'envoyer. Le fichier CSV s\'ouvre dans Excel (ou Word).</div>';
   if(isAdmin()){
     h+='<div class="section-h"><h2>Clôture de l\'exercice</h2></div>';
-    h+='<button class="btn btn-danger btn-block" data-cloture="'+esc(exYear)+'">🔒 Clôturer '+esc(exYear)+' et reporter les soldes</button>';
-    h+='<div class="hint" style="margin-top:10px;line-height:1.6">Reporte le solde dû de chaque client en « dette antérieure » de la nouvelle année, puis efface les ventes, paiements et livraisons pour repartir sur un carnet propre. Une sauvegarde complète est enregistrée avant. <b>Générez et conservez d\'abord le rapport ci-dessus.</b></div>';
+    if(exClosed(exYear)){
+      h+='<div class="hint" style="line-height:1.6">Exercice '+esc(exYear)+' <b>clôturé et archivé</b> 🔒 — consultable en lecture seule. Les soldes dus ont été reportés en ouverture de l\'exercice suivant.</div>';
+    } else {
+      h+='<button class="btn btn-danger btn-block" data-cloture="'+esc(exYear)+'">🔒 Clôturer '+esc(exYear)+' et reporter les soldes</button>';
+      h+='<div class="hint" style="margin-top:10px;line-height:1.6">Reporte le solde dû de chaque client en ouverture de l\'exercice suivant, puis <b>archive</b> '+esc(exYear)+' (ventes et paiements conservés, consultables en lecture seule). Une sauvegarde complète est enregistrée avant. <b>Générez et conservez d\'abord le rapport ci-dessus.</b></div>';
+    }
   }
   return h;
 }
@@ -3679,28 +3728,35 @@ async function cloturerExercice(y){
     +'<ul style="color:var(--muted);font-size:14px;margin:0 0 12px;padding-left:18px;line-height:1.7">'
     +'<li>enregistre une <b>sauvegarde complète</b> ;</li>'
     +'<li>reporte le <b>solde dû</b> de chaque client en <b>dette antérieure '+esc(nextY)+'</b> ;</li>'
-    +'<li>efface les <b>ventes, paiements et livraisons</b> (le stock et les dépenses sont conservés) ;</li>'
-    +'<li>remet les compteurs de récompenses à zéro.</li></ul>'
+    +'<li><b>archive</b> l\'exercice '+esc(y)+' : les ventes et paiements sont conservés et restent consultables en lecture seule ;</li>'
+    +'<li>ouvre (ou garde ouvert) l\'exercice '+esc(nextY)+' pour la suite.</li></ul>'
     +'<div class="hint" style="margin:0 0 12px;line-height:1.6;color:var(--crit)">Action irréversible. Assurez-vous d\'avoir téléchargé le rapport et l\'export de l\'exercice '+esc(y)+'.</div>'
     +'<label class="chk" style="margin-bottom:12px"><input type="checkbox" id="cl_ok"><span>J\'ai conservé le rapport et je confirme la clôture.</span></label>'
     +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-danger" id="confCloture">Clôturer</button></div>');
   document.getElementById("confCloture").addEventListener("click",async function(){
     if(!document.getElementById("cl_ok").checked){ toast("Cochez la confirmation."); return; }
     closeSheet(); toast("Sauvegarde et clôture en cours…");
+    var yN=Number(y), nY=Number(nextY);
     // 1) sauvegarde complète
     var snap={clients:S.clients,products:S.products,orders:S.orders,deliveries:S.deliveries,credits:S.credits,payments:S.payments,categories:S.categories,stock:S.stock,expenses:S.expenses,rules:S.rules,redemptions:S.redemptions,at:new Date().toISOString(),exercice:y};
     var bk=await sb.from('backups').insert({data:snap, note:'Clôture exercice '+y});
     if(bk.error){ toast("Clôture annulée : la sauvegarde a échoué ("+bk.error.message+")."); return; }
-    // 2) report du solde dû -> dette antérieure (calculé AVANT suppression)
-    var ups=S.clients.map(function(c){ var du=Math.max(0, totals(c.id).du); return sb.from('profiles').update({opening_debt:du}).eq('id',c.id); });
+    // 2) reporter le solde dû de chaque client en OUVERTURE de l'exercice suivant (sans rien effacer)
+    var ups=S.clients.map(function(c){
+      var op=clientOpening(c,yN);
+      var salesY=sum((S.credits||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
+      var payY=sum((S.payments||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
+      var du=Math.max(0, op+salesY-payY);
+      var o=Object.assign({}, c.openings||{}); o[String(nY)]=du;
+      return sb.from('profiles').update({openings:o}).eq('id',c.id);
+    });
     var ru=await Promise.all(ups); var badU=ru.find(function(x){return x.error;});
     if(badU){ toast("Erreur (report soldes) : "+badU.error.message); return; }
-    // 3) effacer ventes / paiements / livraisons + récompenses remises
-    var dels=[ sb.from('credits').delete().not('id','is',null), sb.from('payments').delete().not('id','is',null), sb.from('deliveries').delete().not('id','is',null) ];
-    try{ dels.push(sb.from('gift_redemptions').delete().not('id','is',null)); }catch(e3){}
-    var rd=await Promise.all(dels); var badD=rd.find(function(x){return x.error;});
-    if(badD){ toast("Erreur (effacement) : "+badD.error.message); return; }
-    exYear=nextY; toast("Exercice "+y+" clôturé ✓ — soldes reportés en "+nextY); await refresh();
+    // 3) archiver l'exercice (statut clôturé) et ouvrir le suivant — AUCUNE suppression
+    var ex1=await sb.from('exercices').upsert({year:yN, status:'cloture', closed_at:new Date().toISOString()});
+    if(ex1.error){ toast("Erreur (statut exercice) : "+ex1.error.message); return; }
+    await sb.from('exercices').upsert({year:nY, status:'ouvert'});
+    exYear=String(nY); toast("Exercice "+y+" clôturé et archivé ✓ — soldes reportés en "+nextY); await refresh();
   });
 }
 
@@ -3995,7 +4051,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4038,6 +4094,9 @@ document.addEventListener("click",function(e){
   else if(d.actdivdel!==undefined){ delActDiv(d.actdivdel); }
   else if(d.actdel!==undefined){ delActionnaire(d.actdel); }
   else if(d.actpub!==undefined){ publishRapport(); }
+  else if(d.exswitch!==undefined){ exerciceSwitcher(); }
+  else if(d.exset!==undefined){ setExercice(d.exset); }
+  else if(d.exnew!==undefined){ nouvelExercice(); }
   else if(d.togglebal!==undefined){ hideBal=!hideBal; lsSet('bgb_hidebal',hideBal); render(); }
   else if(d.settheme!==undefined){ setTheme(d.settheme); }
   else if(d.anaper!==undefined){ anaPeriod=d.anaper; render(); }
