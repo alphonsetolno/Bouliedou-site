@@ -925,25 +925,27 @@ function exRow(y){ return (S.exercices||[]).find(function(x){return Number(x.yea
 function openCaisse(y){ var r=exRow(y); return r?(Number(r.open_caisse)||0):0; }
 function openBanque(y){ var r=exRow(y); return r?(Number(r.open_banque)||0):0; }
 function treasury(per){
-  function inp(d){ if((Number(String(d||'').slice(0,4))||curEx())!==curEx()) return false; return (per==='all'||!per)?true:inPer(d,per); }
+  function inp(d){ return (per==='all'||!per)?true:inPer(d,per); }
+  /* appartenance à l'exercice actif : par étiquette d'exercice si présente, sinon par l'année de la date */
+  function exOK(x,df){ var e=Number(x&&x.exercice); if(e) return e===curEx(); var dd=df||(x&&x.date); return (Number(String(dd||'').slice(0,4))||0)===curEx(); }
   var t={ckIn:0,bkIn:0,ckOutDep:0,bkOutDep:0,ckOutAch:0,bkOutAch:0,ck2bk:0,bk2ck:0,ckOutFour:0,bkOutFour:0,ckInOwner:0,bkInOwner:0,ckOutOwner:0,bkOutOwner:0,ckOutAsset:0,bkOutAsset:0};
-  S.payments.forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkIn+=a; else t.ckIn+=a; });
-  realExpenses().forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkOutDep+=a; else t.ckOutDep+=a; });
+  S.payments.forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkIn+=a; else t.ckIn+=a; });
+  realExpenses().forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkOutDep+=a; else t.ckOutDep+=a; });
   /* achats réglés comptant seulement (un achat à crédit ne sort pas de caisse tant qu'il n'est pas payé) */
-  S.stock.forEach(function(x){ if(x.kind!=='entree'||isOpening(x)||x.paid===false||!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkOutAch+=a; else t.ckOutAch+=a; });
-  cashMoves().forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='caisse') t.ck2bk+=a; else t.bk2ck+=a; });
+  S.stock.forEach(function(x){ if(x.kind!=='entree'||isOpening(x)||x.paid===false||!exOK(x,x.date)||!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkOutAch+=a; else t.ckOutAch+=a; });
+  cashMoves().forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='caisse') t.ck2bk+=a; else t.bk2ck+=a; });
   /* paiements fournisseurs + apports/retraits du propriétaire */
-  S.expenses.forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0;
+  S.expenses.forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var a=Number(x.amount)||0;
     if(isSupplierPay(x)){ if(payMethod(x)==='banque') t.bkOutFour+=a; else t.ckOutFour+=a; }
     else if(x.category==='apport'){ if(payMethod(x)==='banque') t.bkInOwner+=a; else t.ckInOwner+=a; }
     else if(x.category==='retrait'){ if(payMethod(x)==='banque') t.bkOutOwner+=a; else t.ckOutOwner+=a; }
   });
   /* achat d'immobilisations : sortie de caisse au moment de l'achat (pas une charge) */
-  (S.assets||[]).forEach(function(a){ if(!inp(a.date))return; var v=Number(a.cost)||0; if(payMethod(a)==='banque') t.bkOutAsset+=v; else t.ckOutAsset+=v; });
+  (S.assets||[]).forEach(function(a){ if(!exOK(a,a.date)||!inp(a.date))return; var v=Number(a.cost)||0; if(payMethod(a)==='banque') t.bkOutAsset+=v; else t.ckOutAsset+=v; });
   /* emprunts : argent reçu à la date de déblocage (entrée) ; remboursements (sortie) */
   var ckLoanIn=0,bkLoanIn=0,ckLoanOut=0,bkLoanOut=0;
-  (S.loans||[]).forEach(function(l){ if(!inp(l.start_date))return; var v=Number(l.principal)||0; if(payMethod(l)==='banque') bkLoanIn+=v; else ckLoanIn+=v; });
-  (S.loanPayments||[]).forEach(function(x){ if(!inp(x.date))return; var v=(Number(x.interest)||0)+(Number(x.capital)||0); if(payMethod(x)==='banque') bkLoanOut+=v; else ckLoanOut+=v; });
+  (S.loans||[]).forEach(function(l){ if(!exOK(l,l.start_date)||!inp(l.start_date))return; var v=Number(l.principal)||0; if(payMethod(l)==='banque') bkLoanIn+=v; else ckLoanIn+=v; });
+  (S.loanPayments||[]).forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var v=(Number(x.interest)||0)+(Number(x.capital)||0); if(payMethod(x)==='banque') bkLoanOut+=v; else ckLoanOut+=v; });
   var _bal=(per==='all'||!per);
   t.caisse = (_bal?openCaisse(curEx()):0) + t.ckIn - t.ckOutDep - t.ckOutAch - t.ckOutFour - t.ckOutAsset - t.ck2bk + t.bk2ck + t.ckInOwner - t.ckOutOwner + ckLoanIn - ckLoanOut;
   t.banque = (_bal?openBanque(curEx()):0) + t.bkIn - t.bkOutDep - t.bkOutAch - t.bkOutFour - t.bkOutAsset - t.bk2ck + t.ck2bk + t.bkInOwner - t.bkOutOwner + bkLoanIn - bkLoanOut;
