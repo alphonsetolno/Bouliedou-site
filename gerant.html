@@ -921,8 +921,11 @@ function loanInterestCharge(per){ return (S.loanPayments||[]).reduce(function(a,
 function loanInterestOfMonth(key){ return (S.loanPayments||[]).reduce(function(a,x){ return a+((String(x.date||'').slice(0,7)===key)?(Number(x.interest)||0):0); },0); }
 /* --- trésorerie : flux caisse / banque pour une période (balances = période 'all') --- */
 function payMethod(x){ return (x&&x.method==='banque')?'banque':'caisse'; }
+function exRow(y){ return (S.exercices||[]).find(function(x){return Number(x.year)===Number(y||curEx());}); }
+function openCaisse(y){ var r=exRow(y); return r?(Number(r.open_caisse)||0):0; }
+function openBanque(y){ var r=exRow(y); return r?(Number(r.open_banque)||0):0; }
 function treasury(per){
-  function inp(d){ return (per==='all'||!per)?true:inPer(d,per); }
+  function inp(d){ if((Number(String(d||'').slice(0,4))||curEx())!==curEx()) return false; return (per==='all'||!per)?true:inPer(d,per); }
   var t={ckIn:0,bkIn:0,ckOutDep:0,bkOutDep:0,ckOutAch:0,bkOutAch:0,ck2bk:0,bk2ck:0,ckOutFour:0,bkOutFour:0,ckInOwner:0,bkInOwner:0,ckOutOwner:0,bkOutOwner:0,ckOutAsset:0,bkOutAsset:0};
   S.payments.forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkIn+=a; else t.ckIn+=a; });
   realExpenses().forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; if(payMethod(x)==='banque') t.bkOutDep+=a; else t.ckOutDep+=a; });
@@ -941,8 +944,9 @@ function treasury(per){
   var ckLoanIn=0,bkLoanIn=0,ckLoanOut=0,bkLoanOut=0;
   (S.loans||[]).forEach(function(l){ if(!inp(l.start_date))return; var v=Number(l.principal)||0; if(payMethod(l)==='banque') bkLoanIn+=v; else ckLoanIn+=v; });
   (S.loanPayments||[]).forEach(function(x){ if(!inp(x.date))return; var v=(Number(x.interest)||0)+(Number(x.capital)||0); if(payMethod(x)==='banque') bkLoanOut+=v; else ckLoanOut+=v; });
-  t.caisse = t.ckIn - t.ckOutDep - t.ckOutAch - t.ckOutFour - t.ckOutAsset - t.ck2bk + t.bk2ck + t.ckInOwner - t.ckOutOwner + ckLoanIn - ckLoanOut;
-  t.banque = t.bkIn - t.bkOutDep - t.bkOutAch - t.bkOutFour - t.bkOutAsset - t.bk2ck + t.ck2bk + t.bkInOwner - t.bkOutOwner + bkLoanIn - bkLoanOut;
+  var _bal=(per==='all'||!per);
+  t.caisse = (_bal?openCaisse(curEx()):0) + t.ckIn - t.ckOutDep - t.ckOutAch - t.ckOutFour - t.ckOutAsset - t.ck2bk + t.bk2ck + t.ckInOwner - t.ckOutOwner + ckLoanIn - ckLoanOut;
+  t.banque = (_bal?openBanque(curEx()):0) + t.bkIn - t.bkOutDep - t.bkOutAch - t.bkOutFour - t.bkOutAsset - t.bk2ck + t.ck2bk + t.bkInOwner - t.bkOutOwner + bkLoanIn - bkLoanOut;
   t.total  = t.caisse + t.banque;
   t.inflow = t.ckIn + t.bkIn + t.ckInOwner + t.bkInOwner + ckLoanIn + bkLoanIn;
   t.outflow= t.ckOutDep + t.bkOutDep + t.ckOutAch + t.bkOutAch + t.ckOutFour + t.bkOutFour + t.ckOutOwner + t.bkOutOwner + t.ckOutAsset + t.bkOutAsset + ckLoanOut + bkLoanOut;
@@ -2592,7 +2596,23 @@ function exerciceSwitcher(){
   openSheet('<h3>Exercices</h3>'
     +'<p class="view-sub" style="margin:0 0 10px">Basculez entre les années. Un exercice clôturé reste consultable en lecture seule ; les nouvelles opérations vont toujours dans l\'exercice ouvert affiché.</p>'
     +'<div class="clist">'+rows+'</div>'
-    +(isAdmin()?'<button class="btn btn-gold btn-block" data-exnew="1" style="margin-top:10px">+ Démarrer l\'exercice '+nextY+'</button>':''));
+    +(isAdmin()?'<button class="btn btn-ghost btn-block" data-toopen="1" style="margin-top:10px">Solde d\'ouverture de trésorerie — exercice '+cur+'</button>':'')
+    +(isAdmin()?'<button class="btn btn-gold btn-block" data-exnew="1" style="margin-top:8px">+ Démarrer l\'exercice '+nextY+'</button>':''));
+}
+function treasuryOpeningForm(){
+  var y=curEx(), r=exRow(y)||{};
+  openSheet('<h3>Solde d\'ouverture — exercice '+y+'</h3>'
+    +'<p class="view-sub" style="margin:0 0 10px">Montants réellement présents en caisse et en banque au début de l\'exercice '+y+'. Ils s\'ajoutent aux mouvements de l\'année pour donner les soldes affichés.</p>'
+    +fld("Caisse (espèces) au départ (GNF)","number","to_caisse",(r.open_caisse||''),"0")
+    +fld("Banque au départ (GNF)","number","to_banque",(r.open_banque||''),"0")
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-tosave="'+y+'">Enregistrer</button></div>');
+}
+async function saveTreasuryOpening(y){
+  if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
+  if(needsOnline()) return;
+  var res=await sb.from('exercices').upsert({year:Number(y), status:exStatus(y), open_caisse:Number(V("to_caisse"))||0, open_banque:Number(V("to_banque"))||0});
+  if(res.error){ toast("Erreur : "+res.error.message); return; }
+  closeSheet(); toast("Solde d'ouverture enregistré ✓"); await refresh();
 }
 function setExercice(y){ exYear=String(y); closeSheet(); window.scrollTo(0,0); render(); }
 async function nouvelExercice(){
@@ -4052,7 +4072,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4098,6 +4118,8 @@ document.addEventListener("click",function(e){
   else if(d.exswitch!==undefined){ exerciceSwitcher(); }
   else if(d.exset!==undefined){ setExercice(d.exset); }
   else if(d.exnew!==undefined){ nouvelExercice(); }
+  else if(d.toopen!==undefined){ treasuryOpeningForm(); }
+  else if(d.tosave!==undefined){ saveTreasuryOpening(d.tosave); }
   else if(d.togglebal!==undefined){ hideBal=!hideBal; lsSet('bgb_hidebal',hideBal); render(); }
   else if(d.settheme!==undefined){ setTheme(d.settheme); }
   else if(d.anaper!==undefined){ anaPeriod=d.anaper; render(); }
