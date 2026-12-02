@@ -3199,41 +3199,77 @@ function renderLoans(){
     if(nd && bal>0){ h+='<div class="info-row"><span class="k">Prochaine échéance ('+fmtDate(nd.date)+')</span><b class="tnum">'+money(Math.round(nd.interest+nd.capital))+'</b></div>'
       +'<div class="hint" style="margin:4px 0 8px">Dont intérêts '+money(Math.round(nd.interest))+' · capital '+money(Math.round(nd.capital))+'.</div>'; }
     if(bal>0) h+='<button class="btn btn-gold btn-block" data-loanpay="'+l.id+'" style="margin-top:6px">Enregistrer un remboursement</button>';
+    h+='<div style="display:flex;gap:8px;margin-top:6px"><button class="btn btn-ghost" style="flex:1" data-loanedit="'+l.id+'">Modifier</button><button class="btn btn-ghost" style="flex:1;color:var(--crit)" data-loandel="'+l.id+'">Supprimer</button></div>';
     h+='</div>';
   });
   h+='<div class="hint" style="margin-top:12px;line-height:1.6">La réception du prêt est déjà comptée en trésorerie dès l\'enregistrement de l\'emprunt — ne la ressaisissez pas en « Apport ». À chaque remboursement, les intérêts passent en charge et le capital diminue la dette, automatiquement.</div>';
   return h;
 }
-function loanForm(){
+function loanForm(l){
+  l=l||{};
   var types=[["infine","In fine — intérêts chaque année, capital à la fin"],["annuity_month","Mensualités constantes"],["annuity_year","Annuités constantes"],["constant_principal","Amortissement constant du capital"]];
-  openSheet('<h3>Nouvel emprunt</h3>'
-    +fld("Prêteur","text","ln_lender","","Ex : Alphonse Tolno")
-    +'<div class="field-row">'+fld("Montant (FG)","number","ln_principal","","0")+fld("Taux annuel (%)","number","ln_rate","10","10")+'</div>'
-    +'<div class="field-row">'+fld("Durée (années)","number","ln_years","5","5")+fld("Date de déblocage","date","ln_date",today(),"")+'</div>'
-    +'<div class="field"><label for="ln_type">Mode de remboursement</label><select id="ln_type">'+types.map(function(t){return '<option value="'+t[0]+'">'+t[1]+'</option>';}).join('')+'</select></div>'
-    +methodField("ln_method","banque")
+  var rateShown=(l.rate!=null)?(Math.round((Number(l.rate)||0)*1000)/10):"10";
+  openSheet('<h3>'+(l.id?'Modifier l\'emprunt':'Nouvel emprunt')+'</h3>'
+    +fld("Prêteur","text","ln_lender",l.lender||"","Ex : Alphonse Tolno")
+    +'<div class="field-row">'+fld("Montant (FG)","number","ln_principal",(l.principal!=null?l.principal:""),"0")+fld("Taux annuel (%)","number","ln_rate",rateShown,"10")+'</div>'
+    +'<div class="field-row">'+fld("Durée (années)","number","ln_years",(l.years!=null?l.years:"5"),"5")+fld("Date de déblocage","date","ln_date",(l.start_date||today()),"")+'</div>'
+    +'<div class="field"><label for="ln_type">Mode de remboursement</label><select id="ln_type">'+types.map(function(t){return '<option value="'+t[0]+'"'+((l.rtype===t[0])?' selected':'')+'>'+t[1]+'</option>';}).join('')+'</select></div>'
+    +methodField("ln_method",l.method||"banque")
     +'<div class="hint" style="margin-top:-2px">L\'argent reçu entrera en trésorerie à la date de déblocage. Le mode de remboursement définit l\'échéancier (les intérêts et le capital à payer).</div>'
-    +area("Note","ln_note","","")
-    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveloan="1">Enregistrer</button></div>');
+    +area("Note","ln_note",(l.note||""),"")
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveloan="'+(l.id||"")+'">Enregistrer</button></div>');
 }
-async function saveLoan(){
+async function saveLoan(id){
   if(needsOnline()) return;
   var P=Number(V("ln_principal"))||0; if(P<=0){ toast("Indiquez le montant."); return; }
-  var data={lender:V("ln_lender")||"Prêteur", principal:P, rate:(Number(V("ln_rate"))||0)/100, years:Math.max(1,Math.round(Number(V("ln_years"))||1)), rtype:V("ln_type")||'infine', start_date:V("ln_date")||today(), method:V("ln_method")||'banque', note:V("ln_note")||null, created_by:curUid()};
-  var res=await sb.from('loans').insert(data);
+  var data={lender:V("ln_lender")||"Prêteur", principal:P, rate:(Number(V("ln_rate"))||0)/100, years:Math.max(1,Math.round(Number(V("ln_years"))||1)), rtype:V("ln_type")||'infine', start_date:V("ln_date")||today(), method:V("ln_method")||'banque', note:V("ln_note")||null};
+  var res;
+  if(id){ res=await sb.from('loans').update(data).eq('id',id); }
+  else { data.created_by=curUid(); res=await sb.from('loans').insert(data); }
   if(res.error){ toast("Erreur : "+res.error.message); return; }
-  closeSheet(); toast("Emprunt enregistré ✓ — argent reçu en trésorerie"); await refresh();
+  closeSheet(); toast(id?"Emprunt modifié ✓":"Emprunt enregistré ✓ — argent reçu en trésorerie"); await refresh();
+}
+function delLoan(id){
+  if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
+  if(needsOnline()) return;
+  var l=(S.loans||[]).find(function(x){return x.id===id;});
+  openSheet('<h3>Supprimer cet emprunt ?</h3><p style="color:var(--muted);font-size:14px;margin:0 0 16px">L\'emprunt « '+esc(l?(l.lender||'Prêteur'):'')+' » et ses remboursements seront supprimés, et la trésorerie recalculée. Action irréversible.</p><div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-danger" id="confDelLoan">Supprimer</button></div>');
+  document.getElementById("confDelLoan").addEventListener("click",async function(){
+    closeSheet();
+    try{ await sb.from('loan_payments').delete().eq('loan_id',id); }catch(e){}
+    var res=await sb.from('loans').delete().eq('id',id);
+    if(res.error){ toast("Erreur : "+res.error.message); return; }
+    toast("Emprunt supprimé"); await refresh();
+  });
+}
+function loanAccruedInterest(l){
+  // Intérêts courus depuis le dernier remboursement (ou le déblocage) jusqu'à aujourd'hui,
+  // calculés sur le capital restant dû — utile pour un remboursement anticipé.
+  var bal=loanBalance(l); if(bal<=0) return 0;
+  var pays=(S.loanPayments||[]).filter(function(x){return x.loan_id===l.id;}).sort(function(a,b){return String(a.date||'').localeCompare(String(b.date||''));});
+  var last=pays.length?pays[pays.length-1].date:l.start_date;
+  var d0=new Date(last||today()), d1=new Date(today());
+  var days=Math.max(0,Math.round((d1-d0)/86400000));
+  return Math.round(bal*(Number(l.rate)||0)*days/365);
 }
 function loanPayForm(loanId){
   var l=(S.loans||[]).find(function(x){return x.id===loanId;}); if(!l) return;
-  var nd=loanNextDue(l);
+  var nd=loanNextDue(l), bal=loanBalance(l);
   var di=nd?Math.round(nd.interest):0, dc=nd?Math.round(nd.capital):0;
+  var antInt=loanAccruedInterest(l);
   openSheet('<h3>Remboursement — '+esc(l.lender||'Prêteur')+'</h3>'
-    +'<div class="hint" style="margin-bottom:6px">Capital restant dû : <b>'+money(loanBalance(l))+'</b>.'+(nd?(' Prochaine échéance prévue le '+fmtDate(nd.date)+'.'):'')+'</div>'
+    +'<div class="hint" style="margin-bottom:8px">Capital restant dû : <b>'+money(bal)+'</b>.'+(nd?(' Prochaine échéance prévue le '+fmtDate(nd.date)+'.'):'')+'</div>'
+    +'<div class="field"><label>Type de remboursement</label><div style="display:flex;flex-wrap:wrap;gap:8px">'
+      +(nd?'<button type="button" class="btn btn-ghost" id="lpModeEch" style="flex:1;min-width:120px">À l\'échéance</button>':'')
+      +'<button type="button" class="btn btn-ghost" id="lpModeAnt" style="flex:1;min-width:120px">Solder par anticipation</button>'
+    +'</div><div class="hint" style="margin-top:4px">« À l\'échéance » : l\'échéance prévue. « Solder par anticipation » : rembourser tout le capital restant dès maintenant (intérêts courus au prorata). Vous pouvez ajuster les deux montants.</div></div>'
     +'<div class="field-row">'+fld("Intérêts payés (FG)","number","lp_interest",di||"","0")+fld("Capital remboursé (FG)","number","lp_capital",dc||"","0")+'</div>'
     +'<div class="field-row">'+fld("Date","date","lp_date",today(),"")+methodField("lp_method",(l.method||'banque'))+'</div>'
     +area("Note","lp_note","","")
     +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveloanpay="'+loanId+'">Enregistrer</button></div>');
+  var eEch=document.getElementById("lpModeEch"), eAnt=document.getElementById("lpModeAnt");
+  if(eEch) eEch.addEventListener("click",function(){ var i=document.getElementById("lp_interest"),c=document.getElementById("lp_capital"); if(i)i.value=di||""; if(c)c.value=dc||""; });
+  if(eAnt) eAnt.addEventListener("click",function(){ var i=document.getElementById("lp_interest"),c=document.getElementById("lp_capital"),n=document.getElementById("lp_note"); if(i)i.value=antInt||""; if(c)c.value=Math.round(bal); if(n&&!n.value)n.value="Remboursement anticipé du capital"; });
 }
 async function saveLoanPay(loanId){
   if(needsOnline()) return;
@@ -4204,7 +4240,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4303,8 +4339,10 @@ document.addEventListener("click",function(e){
   else if(d.delattach!==undefined){ delAttachment(d.delattach); }
   else if(d.addasset!==undefined){ assetForm(); }
   else if(d.saveasset!==undefined){ saveAsset(); }
-  else if(d.addloan!==undefined){ loanForm(); }
-  else if(d.saveloan!==undefined){ saveLoan(); }
+  else if(d.addloan!==undefined){ loanForm(null); }
+  else if(d.saveloan!==undefined){ saveLoan(d.saveloan||null); }
+  else if(d.loanedit!==undefined){ loanForm((S.loans||[]).find(function(x){return x.id===d.loanedit;})); }
+  else if(d.loandel!==undefined){ delLoan(d.loandel); }
   else if(d.loanpay!==undefined){ loanPayForm(d.loanpay); }
   else if(d.saveloanpay!==undefined){ saveLoanPay(d.saveloanpay); }
   else if(d.addprod!==undefined){ prodForm(null); }
