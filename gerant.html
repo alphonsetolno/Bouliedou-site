@@ -1177,6 +1177,7 @@ function renderHome(){
     var lv=stockLevels(), dette=supplierDebtTotal();
     var avancesTot=S.clients.reduce(function(a,c){ return a+(totals(c.id).avance||0); },0);
     h+=exPill();
+    h+=rhReminder();
     h+=heroCard();
     h+=quickActions();
     /* Performance de la période */
@@ -2635,6 +2636,10 @@ function renderActionnaires(){
   h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px">'
     +'<div><div style="font-weight:700;color:var(--green)">Rapport aux actionnaires</div><div style="color:var(--muted);font-size:12px;margin-top:2px">Publie les chiffres globaux (CA, résultat, trésorerie) visibles dans le portail</div></div>'
     +'<button class="btn btn-green" style="flex:none;padding:10px 16px" data-actpub="1">Publier</button></div>';
+  h+='<div style="background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;padding:13px 14px;margin-bottom:12px">'
+    +'<div style="font-weight:700;color:var(--green);margin-bottom:2px">Rapport hebdomadaire complet</div>'
+    +'<div style="color:var(--muted);font-size:12px;margin-bottom:10px">Toutes les opérations à jour : clients, fournisseurs, historiques, dépenses, recettes, stock et synthèse.</div>'
+    +'<div style="display:flex;gap:8px"><button class="btn btn-ghost" style="flex:1" data-rhexport="1">⬇ Télécharger (CSV)</button><button class="btn btn-gold" style="flex:1" data-rhwa="1">Envoyer (WhatsApp)</button></div></div>';
   h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 2px 8px"><div class="sec-lab" style="margin:0">'+list.length+' actionnaire(s) · '+rnd(tp)+' parts</div><button class="btn btn-gold" style="flex:none;padding:8px 14px" data-actnew="1">+ Ajouter</button></div>';
   h+='<div class="clist">';
   if(!list.length) h+='<div class="item-empty">Aucun actionnaire. Touchez « + Ajouter ».</div>';
@@ -2741,20 +2746,118 @@ function delActionnaire(id){
     toast("Actionnaire supprimé"); await refresh();
   });
 }
+/* Stock par catégorie valorisé au PRIX DE VENTE courant (pour les actionnaires) */
+function stockRapport(){
+  var m=stockByProduct(), cats={}, totalVal=0;
+  Object.keys(m).forEach(function(pid){
+    var p=prodById(pid); if(!p) return;
+    var c=prodCat(p), key=c?c.id:'__nc', u=prodUnits(pid), r=m[pid];
+    var qty=(Number(r.ckyNet)||0)+(Number(r.routeNet)||0);
+    var val=qty*(Number(p.price)||0);
+    if(!cats[key]) cats[key]={name:(c?c.name:"Sans catégorie"), su:u.su, poids:0, valeur:0};
+    cats[key].poids+=qty; cats[key].valeur+=val; totalVal+=val;
+  });
+  return {categories:Object.keys(cats).map(function(k){return cats[k];}), totalValeur:totalVal};
+}
 async function publishRapport(){
   if(needsOnline()) return;
-  var y=new Date().getFullYear(), yy=String(y);
-  function inY(d){ return d && String(d).slice(0,4)===yy; }
-  var ca=caYearTotal();
-  var ach=(S.stock||[]).filter(function(x){return x.kind==='entree'&&!isOpening(x)&&inY(x.date);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-  var dep=realExpenses().filter(function(x){return inY(x.date);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
-  var resultat=ca-ach-dep;
-  var tz=treasury('all');
-  var row={id:1, ca_annee:ca, resultat:resultat, tresorerie:tz.total, capital:300000000, total_parts:partsTotal(), annee:y, updated_at:new Date().toISOString()};
+  var yN=curEx();
+  var e=exerciceData(yN);                 // ventes, achats, depenses, benef
+  var tz=treasury('all');                 // caisse / banque de l'exercice actif
+  var sr=stockRapport();                  // stock par catégorie au prix de vente
+  var detFour=supplierDebtTotal(), lt=loansTotals(), detBanque=lt.restant;
+  var dettesClients=S.clients.reduce(function(a,c){return a+(Number(totals(c.id).du)||0);},0);
+  var benefBrut=e.ventes-e.achats-e.depenses;
+  var impot=Math.round((Number(e.ventes)||0)*0.05);   // TPU 5 % du CA
+  var interetBanque=(S.loanPayments||[]).filter(function(x){return (Number(String(x.date||'').slice(0,4))||yN)===yN;}).reduce(function(a,x){return a+(Number(x.interest)||0);},0);
+  var interetNet=Math.round(benefBrut-impot-interetBanque);
+  var details={
+    banque:Math.round(tz.banque), caisse:Math.round(tz.caisse),
+    stock:sr.categories.map(function(c){return {name:c.name, su:c.su, poids:Math.round(c.poids), valeur:Math.round(c.valeur)};}),
+    stock_total:Math.round(sr.totalValeur),
+    depenses:Math.round(e.depenses),
+    dettes_fournisseurs:Math.round(detFour), dettes_banque:Math.round(detBanque), dettes_entreprise:Math.round(detFour+detBanque),
+    dettes_clients:Math.round(dettesClients),
+    ca:Math.round(e.ventes), achats:Math.round(e.achats), benef_brut:Math.round(benefBrut),
+    impot_tpu:impot, interet_banque:Math.round(interetBanque), interet_net:interetNet
+  };
+  var row={id:1, ca_annee:Math.round(e.ventes), resultat:interetNet, tresorerie:Math.round(tz.total), capital:300000000, total_parts:partsTotal(), annee:yN, updated_at:new Date().toISOString(), details:details};
   toast("Publication…");
   var res=await sb.from('actionnaire_rapport').upsert(row);
   if(res.error){ toast("Erreur : "+res.error.message); return; }
   toast("Rapport publié aux actionnaires ✓");
+}
+/* ----- Rapport hebdomadaire complet (toutes les opérations) ----- */
+function _rhSort(a,b){ return String(b.date||"").localeCompare(String(a.date||"")); }
+function rapportHebdoRows(){
+  var yN=curEx(), e=exerciceData(yN), tz=treasury('all'), sr=stockRapport(), lt=loansTotals();
+  var dettesClients=S.clients.reduce(function(a,c){return a+(Number(totals(c.id).du)||0);},0);
+  var benefBrut=e.ventes-e.achats-e.depenses, impot=Math.round((Number(e.ventes)||0)*0.05);
+  var interetBanque=(S.loanPayments||[]).filter(function(x){return (Number(String(x.date||'').slice(0,4))||yN)===yN;}).reduce(function(a,x){return a+(Number(x.interest)||0);},0);
+  var r=[];
+  r.push(["BOULIEDOU GLOBAL BUSINESS — Rapport hebdomadaire complet"]);
+  r.push(["Exercice", yN, "Édité le", fmtDate(today())]);
+  r.push([]);
+  r.push(["SYNTHÈSE"]);
+  r.push(["Caisse (espèces)", Math.round(tz.caisse)]);
+  r.push(["Banque", Math.round(tz.banque)]);
+  r.push(["Valeur du stock (au prix de vente)", Math.round(sr.totalValeur)]);
+  r.push(["Chiffre d'affaires (exercice)", Math.round(e.ventes)]);
+  r.push(["Achats de marchandises", Math.round(e.achats)]);
+  r.push(["Dépenses de fonctionnement", Math.round(e.depenses)]);
+  r.push(["Dettes fournisseurs", Math.round(supplierDebtTotal())]);
+  r.push(["Dettes bancaires (capital restant)", Math.round(lt.restant)]);
+  r.push(["Dettes des clients (à encaisser)", Math.round(dettesClients)]);
+  r.push(["Impôt TPU (5% du CA)", impot]);
+  r.push(["Intérêts bancaires (exercice)", Math.round(interetBanque)]);
+  r.push(["Intérêt net estimé", Math.round(benefBrut-impot-interetBanque)]);
+  r.push([]);
+  r.push(["CLIENTS"]);
+  r.push(["Nom","Téléphone","Ville","Ouverture","Crédit total","Payé","Dû","Avance"]);
+  S.clients.forEach(function(c){ var t=totals(c.id); r.push([c.full_name,c.phone,c.city,Math.round(clientOpening(c,yN)),Math.round(t.credit),Math.round(t.paye),Math.round(t.du),Math.round(t.avance||0)]); });
+  r.push([]);
+  r.push(["HISTORIQUE CLIENTS — Ventes à crédit (exercice "+yN+")"]);
+  r.push(["Date","Client","Produit / Libellé","Qté","Montant"]);
+  exOf(S.credits).slice().sort(_rhSort).forEach(function(x){ var p=prodById(x.product_id); r.push([x.date,clientName(x.client_id),(x.label||(p?p.name:"")),x.qty,Math.round(Number(x.amount)||0)]); });
+  r.push([]);
+  r.push(["HISTORIQUE CLIENTS — Paiements reçus (exercice "+yN+")"]);
+  r.push(["Date","Client","Montant","Méthode"]);
+  exOf(S.payments).slice().sort(_rhSort).forEach(function(x){ r.push([x.date,clientName(x.client_id),Math.round(Number(x.amount)||0),payMethod(x)]); });
+  r.push([]);
+  r.push(["FOURNISSEURS — dettes"]);
+  r.push(["Fournisseur","Achats à crédit","Payé","Dette"]);
+  var sl=supplierLedger(); Object.keys(sl).forEach(function(k){ var s=sl[k]; r.push([s.name,Math.round(s.buys),Math.round(s.pays),Math.round(Math.max(0,s.buys-s.pays))]); });
+  r.push([]);
+  r.push(["DÉPENSES (exercice "+yN+")"]);
+  r.push(["Date","Catégorie","Libellé","Montant","Méthode"]);
+  exOf(S.expenses).slice().sort(_rhSort).forEach(function(x){ r.push([x.date,catLabel(x.category),x.label,Math.round(Number(x.amount)||0),payMethod(x)]); });
+  r.push([]);
+  r.push(["STOCK — par catégorie (valeur au prix de vente de la semaine)"]);
+  r.push(["Catégorie","Poids / Qté","Unité","Valeur (FG)"]);
+  sr.categories.forEach(function(c){ r.push([c.name,Math.round(c.poids),c.su,Math.round(c.valeur)]); });
+  r.push(["TOTAL STOCK","","",Math.round(sr.totalValeur)]);
+  return r;
+}
+function rhMarkToday(){ try{ localStorage.setItem('bgb_rh_'+today(),'1'); }catch(e){} }
+function rhReminder(){
+  var d=new Date(); if(d.getDay()!==2) return '';            /* 2 = mardi */
+  try{ if(localStorage.getItem('bgb_rh_'+today())) return ''; }catch(e){}
+  return '<div style="background:rgba(214,158,46,.12);border:1px solid var(--gold);border-radius:14px;padding:12px 14px;margin-bottom:12px">'
+    +'<div style="font-weight:700;color:var(--gold-deep,#A87C2E);margin-bottom:2px">📅 Mardi — rapport aux actionnaires</div>'
+    +'<div style="color:var(--muted);font-size:12.5px;margin-bottom:10px">Envoyez le rapport hebdomadaire complet des opérations aux actionnaires.</div>'
+    +'<div style="display:flex;gap:8px"><button class="btn btn-gold" style="flex:1" data-rhwa="1">Envoyer sur WhatsApp</button><button class="btn btn-ghost" style="flex:none;padding:10px 14px" data-rhdismiss="1">Plus tard</button></div></div>';
+}
+function exportRapportHebdo(){ csvDownload("rapport-hebdo-bouliedou-"+today()+".csv", rapportHebdoRows()); toast("Rapport hebdomadaire téléchargé ✓"); }
+async function shareRapportHebdo(){
+  rhMarkToday();
+  var rows=rapportHebdoRows();
+  var csv="﻿"+rows.map(function(r){ return r.map(function(c){ var s=(c==null?"":String(c)); return /[",;\n]/.test(s)?('"'+s.replace(/"/g,'""')+'"'):s; }).join(";"); }).join("\n");
+  var fname="rapport-hebdo-bouliedou-"+today()+".csv";
+  try{
+    var file=new File([csv],fname,{type:'text/csv'});
+    if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:"Rapport hebdomadaire Bouliedou", text:"Rapport hebdomadaire complet des opérations — "+fmtDate(today())}); return; }
+  }catch(e){}
+  csvDownload(fname, rows); toast("Fichier téléchargé — partagez-le sur WhatsApp aux actionnaires");
 }
 
 /* ===== SIMULATEUR DE CHARGES SUR SALAIRES ===== */
@@ -4072,7 +4175,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4120,6 +4223,9 @@ document.addEventListener("click",function(e){
   else if(d.exnew!==undefined){ nouvelExercice(); }
   else if(d.toopen!==undefined){ treasuryOpeningForm(); }
   else if(d.tosave!==undefined){ saveTreasuryOpening(d.tosave); }
+  else if(d.rhexport!==undefined){ exportRapportHebdo(); }
+  else if(d.rhwa!==undefined){ shareRapportHebdo(); }
+  else if(d.rhdismiss!==undefined){ rhMarkToday(); render(); }
   else if(d.togglebal!==undefined){ hideBal=!hideBal; lsSet('bgb_hidebal',hideBal); render(); }
   else if(d.settheme!==undefined){ setTheme(d.settheme); }
   else if(d.anaper!==undefined){ anaPeriod=d.anaper; render(); }

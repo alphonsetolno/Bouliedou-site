@@ -135,48 +135,68 @@ function normPhone(v){ var d=String(v||"").replace(/\D/g,""); if(d.length>9&&d.i
 function toast(m){ var t=document.getElementById("toast"); t.textContent=m; t.classList.add("on"); clearTimeout(window._tt); window._tt=setTimeout(function(){t.classList.remove("on");},2600); }
 function showLogin(msg){ document.getElementById("bootView").hidden=true; document.getElementById("appView").hidden=true; document.getElementById("loginView").hidden=false; var e=document.getElementById("loginErr"); if(msg){ e.textContent=msg; e.hidden=false; } }
 
+function money0(n){ n=Math.round(Number(n)||0); return (Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g," "); }
 function render(){
+  var D=(RAPPORT&&RAPPORT.details)||{};
   var tp=Number(RAPPORT&&RAPPORT.total_parts)||0;
   var parts=Number(ME&&ME.parts)||0;
   var pct=tp>0?(100*parts/tp):0;
-  var resultat=Number(RAPPORT&&RAPPORT.resultat)||0;
-  var quote=Math.round(resultat*pct/100);
+  var interetNet=Number(D.interet_net!=null?D.interet_net:(RAPPORT&&RAPPORT.resultat))||0;
+  var maPart=Math.round(interetNet*pct/100);
   var annee=(RAPPORT&&RAPPORT.annee)||new Date().getFullYear();
   var maj=(RAPPORT&&RAPPORT.updated_at)?fmtDate(RAPPORT.updated_at):null;
   var divTot=DIVS.reduce(function(a,d){return a+(Number(d.amount)||0);},0);
 
   var h='<div class="hero"><div class="hi">Bonjour</div><h1>'+esc((ME&&ME.full_name)||"Associé")+'</h1><div class="hsub">'+(parts?(parts+" parts · "+pct.toFixed(1)+" % du capital"):"Actionnaire de Bouliedou Global Business")+'</div></div>';
 
-  if(!RAPPORT){
-    h+='<div class="empty">Les chiffres de l\'entreprise n\'ont pas encore été publiés par la gérance. Revenez bientôt.</div>';
-  } else {
-    h+='<div class="sec-lab">Performance de l\'entreprise</div>';
-    h+='<div class="grid2">';
-    h+='<div class="stat"><div class="l">Chiffre d\'affaires '+annee+'</div><div class="n" style="color:var(--green)">'+money(RAPPORT.ca_annee)+'</div></div>';
-    h+='<div class="stat"><div class="l">Résultat '+annee+'</div><div class="n" style="color:'+((Number(RAPPORT.resultat)||0)>=0?'var(--good)':'var(--crit)')+'">'+money(RAPPORT.resultat)+'</div></div>';
-    h+='</div>';
-    h+='<div class="stat" style="margin-top:10px"><div class="l">Trésorerie (caisse + banque)</div><div class="n">'+money(RAPPORT.tresorerie)+'</div></div>';
-    h+='<div class="note">Résultat estimé = ventes − achats − dépenses. Chiffres arrêtés'+(maj?(" au "+maj):"")+'.</div>';
-  }
+  if(!RAPPORT){ h+='<div class="empty">Les chiffres de l\'entreprise n\'ont pas encore été publiés par la gérance. Revenez bientôt.</div>'; document.getElementById("root").innerHTML=h; return; }
+
+  h+='<div class="sec-lab">Trésorerie — exercice '+annee+'</div>';
+  h+='<div class="grid2">';
+  h+='<div class="stat"><div class="l">Banque</div><div class="n">'+money(D.banque||0)+'</div></div>';
+  h+='<div class="stat"><div class="l">Caisse (espèces)</div><div class="n">'+money(D.caisse||0)+'</div></div>';
+  h+='</div>';
+
+  h+='<div class="sec-lab">Marchandises en stock</div>';
+  h+='<div class="card">';
+  var st=D.stock||[];
+  if(!st.length){ h+='<div class="empty">Aucune marchandise en stock.</div>'; }
+  else { st.forEach(function(c){ h+='<div class="row"><span class="k">'+esc(c.name)+' · <b class="tnum">'+money0(c.poids)+' '+esc(c.su||'')+'</b></span><span class="v tnum">'+money(c.valeur)+'</span></div>'; });
+    h+='<div class="row big"><span class="k">Valeur totale du stock</span><span class="v tnum" style="color:var(--green)">'+money(D.stock_total||0)+'</span></div>'; }
+  h+='</div><div class="note">Poids disponible par catégorie et valeur estimée au prix de vente de la semaine.</div>';
+
+  h+='<div class="sec-lab">Dépenses & dettes</div>';
+  h+='<div class="card">';
+  h+='<div class="row"><span class="k">Total des dépenses</span><span class="v tnum">'+money(D.depenses||0)+'</span></div>';
+  h+='<div class="row"><span class="k">Dettes de l\'entreprise</span><span class="v tnum" style="color:var(--crit)">'+money(D.dettes_entreprise||0)+'</span></div>';
+  if(D.dettes_fournisseurs!=null||D.dettes_banque!=null){ h+='<div class="row" style="padding-top:0;border:none"><span class="k" style="font-size:12px;color:var(--muted)">dont fournisseurs '+money(D.dettes_fournisseurs||0)+' · banque '+money(D.dettes_banque||0)+'</span><span></span></div>'; }
+  h+='<div class="row"><span class="k">Dettes des clients (à encaisser)</span><span class="v tnum">'+money(D.dettes_clients||0)+'</span></div>';
+  h+='</div>';
+
+  h+='<div class="sec-lab">Intérêt estimé à ce jour</div>';
+  h+='<div class="card">';
+  h+='<div class="row"><span class="k">Chiffre d\'affaires</span><span class="v tnum">'+money(D.ca||0)+'</span></div>';
+  h+='<div class="row"><span class="k">− Achats & dépenses</span><span class="v tnum">'+money((Number(D.achats)||0)+(Number(D.depenses)||0))+'</span></div>';
+  h+='<div class="row"><span class="k">− Impôt (TPU 5 %)</span><span class="v tnum">'+money(D.impot_tpu||0)+'</span></div>';
+  h+='<div class="row"><span class="k">− Intérêts bancaires</span><span class="v tnum">'+money(D.interet_banque||0)+'</span></div>';
+  h+='<div class="row big"><span class="k">Intérêt net estimé</span><span class="v tnum" style="color:'+(interetNet>=0?'var(--good)':'var(--crit)')+'">'+money(interetNet)+'</span></div>';
+  h+='</div><div class="note">Estimation'+(maj?(' au '+maj):'')+', après déduction des dépenses, de l\'impôt et des intérêts à payer à la banque.</div>';
 
   h+='<div class="sec-lab">Ma participation</div>';
   h+='<div class="card">';
-  h+='<div class="row"><span class="k">Nombre de parts</span><span class="v tnum">'+(parts?parts:'—')+'</span></div>';
+  h+='<div class="row"><span class="k">Nombre de parts</span><span class="v tnum">'+(parts||'—')+'</span></div>';
   h+='<div class="row"><span class="k">Part du capital</span><span class="v tnum">'+(tp>0?pct.toFixed(1)+' %':'—')+'</span></div>';
-  h+='<div class="row big"><span class="k">Quote-part du résultat '+annee+'</span><span class="v tnum">'+(RAPPORT&&tp>0?money(quote):'—')+'</span></div>';
-  h+='</div>';
-  h+='<div class="note">Quote-part indicative, au prorata de vos parts. Elle ne vaut pas décision de distribution de dividendes.</div>';
+  h+='<div class="row big"><span class="k">Ma part de l\'intérêt estimé</span><span class="v tnum" style="color:var(--gold-deep)">'+(tp>0?money(maPart):'—')+'</span></div>';
+  h+='</div><div class="note">Au prorata de vos parts. Estimation indicative, ne vaut pas décision de distribution de dividendes.</div>';
 
   h+='<div class="sec-lab">Mes dividendes</div>';
   h+='<div class="card">';
   if(!DIVS.length){ h+='<div class="empty">Aucun dividende versé à ce jour.</div>'; }
-  else {
-    DIVS.forEach(function(d){ h+='<div class="row"><span class="k">'+fmtDate(d.date)+(d.note?(' · '+esc(d.note)):'')+'</span><span class="v tnum">'+money(d.amount)+'</span></div>'; });
-    h+='<div class="row big"><span class="k">Total reçu</span><span class="v tnum" style="color:var(--gold-deep)">'+money(divTot)+'</span></div>';
-  }
+  else { DIVS.forEach(function(d){ h+='<div class="row"><span class="k">'+fmtDate(d.date)+(d.note?(' · '+esc(d.note)):'')+'</span><span class="v tnum">'+money(d.amount)+'</span></div>'; });
+    h+='<div class="row big"><span class="k">Total reçu</span><span class="v tnum" style="color:var(--gold-deep)">'+money(divTot)+'</span></div>'; }
   h+='</div>';
 
-  h+='<div class="note" style="margin-top:18px">Bouliedou Global Business SARL · Informations réservées aux associés.</div>';
+  h+='<div class="note" style="margin-top:18px">Bouliedou Global Business SARL · Informations réservées aux associés'+(maj?(' · Chiffres au '+maj):'')+'.</div>';
   document.getElementById("root").innerHTML=h;
 }
 
