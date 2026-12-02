@@ -2374,7 +2374,8 @@ function _pdfNew(title, metaRight){
   doc.text("AGROBUSINESS  ·  FOURNITURE DE BIENS  ·  SERVICES ET TRAVAUX  ·  FORMATION & INSERTION  ·  COMMERCE", W/2, 33, {align:'center'});
   doc.setFont('helvetica','bold'); doc.setFontSize(19); doc.setTextColor.apply(doc,green); doc.text(title, M, 52);
   doc.setDrawColor.apply(doc,gold); doc.setLineWidth(0.8); doc.line(M,55,M+Math.min(72,doc.getTextWidth(title)+4),55);
-  if(metaRight){ doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor.apply(doc,muted); var yy=48; metaRight.forEach(function(s){ doc.text(s, W-M, yy, {align:'right'}); yy+=5.5; }); }
+  if(metaRight){ doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor.apply(doc,muted); var yy=48; metaRight.forEach(function(s){ doc.text(s, W-M, yy, {align:'right'}); yy+=5.5; });
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor.apply(doc,green); doc.text("Exercice "+(typeof curEx==='function'?curEx():new Date().getFullYear()), W-M, yy+0.5, {align:'right'}); }
   return {doc:doc, W:W, M:M, green:green, gold:gold, goldSoft:goldSoft, ink:ink, muted:muted, line:line, crit:crit};
 }
 function _pdfFoot(doc){
