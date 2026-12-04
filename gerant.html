@@ -793,6 +793,9 @@ function curEx(){ return Number(exYear)||new Date().getFullYear(); }
 function rowEx(x){ var e=Number(x&&x.exercice); if(e) return e; var d=x&&x.date; return d?(Number(String(d).slice(0,4))||curEx()):curEx(); }
 function exOf(arr){ var y=curEx(); return (arr||[]).filter(function(x){return rowEx(x)===y;}); }
 function loanEx(l){ var e=Number(l&&l.exercice); if(e) return e; return Number(String((l&&l.start_date)||'').slice(0,4))||curEx(); }
+/* Mouvement appartenant à l'activité RÉELLE (à partir de l'exercice de démarrage des actions),
+   par opposition à l'année test (2026). Sert à ne pas déduire du stock les ventes/sorties de test. */
+function stkReal(x){ return rowEx(x) >= EX_ACTIONNAIRES; }
 function exStatus(y){ var r=(S.exercices||[]).find(function(x){return Number(x.year)===Number(y);}); return r?r.status:'ouvert'; }
 function exClosed(y){ return exStatus(y)==='cloture'; }
 function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year);}); return ys.length?Math.min.apply(null,ys):curEx(); }
@@ -1507,11 +1510,11 @@ function stockByProduct(){
   S.stock.forEach(function(x){ if(!x.product_id) return;
     var r=ens(x.product_id), kg=entryKg(x);
     if(x.kind==='transfert'){ r.transfer+=kg; }
-    else if(x.kind==='sortie'){ if(x.reason==='triage') r.triage+=kg; else r.sortie+=kg; }
+    else if(x.kind==='sortie'){ if(!stkReal(x)) return; if(x.reason==='triage') r.triage+=kg; else r.sortie+=kg; }
     else { var loc=(x.location==='route')?'route':'cky'; r[loc]+=kg; r.qtyIn+=kg; r.amtIn+=Number(x.amount)||0; }
   });
-  // ventes (crédits) : le poids vendu sort automatiquement du stock Conakry
-  S.credits.forEach(function(x){ if(!x.product_id) return; var kg=Number(x.content_qty)||0; if(kg>0) ens(x.product_id).sold+=kg; });
+  // ventes (crédits) : le poids vendu sort du stock Conakry — ventes RÉELLES uniquement (hors année test)
+  S.credits.forEach(function(x){ if(!x.product_id||!stkReal(x)) return; var kg=Number(x.content_qty)||0; if(kg>0) ens(x.product_id).sold+=kg; });
   // niveaux nets (kg)
   Object.keys(m).forEach(function(k){ var r=m[k];
     r.routeNet=Math.max(0, r.route - r.transfer);
@@ -1610,6 +1613,7 @@ function stockForm(kind, entry){
     h+='<div class="field"><label for="s_paid">Règlement</label><select id="s_paid"><option value="paye">Payé comptant (sort de la caisse / banque)</option><option value="credit">À crédit — je paierai le fournisseur plus tard</option></select></div>';
     h+=methodField("s_method",(e.method||"caisse"));
   }
+  h+=(function(){ var cur=(e.exercice!=null?Number(e.exercice):curEx()); var ys=exYears(); if(ys.indexOf(cur)<0) ys.push(cur); ys.sort(function(a,b){return b-a;}); return '<div class="field"><label for="s_exercice">Exercice de rattachement</label><select id="s_exercice">'+ys.map(function(y){return '<option value="'+y+'"'+((y===cur)?' selected':'')+'>'+y+'</option>';}).join('')+'</select><div class="hint" style="margin-top:4px">L\'année comptable à laquelle rattacher cet achat (indépendant de la date). 2026 = année test.</div></div>'; })();
   h+=fld("Date","date","s_date",(e.date||today()),"");
   h+='<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-savestock="'+(isEdit?('edit:'+kind+':'+e.id):(isEnt?'entree':'sortie'))+'">Enregistrer</button></div>';
   openSheet(h);
@@ -1658,6 +1662,7 @@ async function saveStock(arg){
   if(kind==='entree'){ data.amount=Number(V("s_amount"))||0; data.supplier=V("s_supplier")||null; data.content_per_unit=numOrNull("s_content"); data.unit_price=numOrNull("s_price"); data.location=V("s_location")||'conakry'; data.method=V("s_method")||'caisse'; data.paid=(V("s_paid")!=='credit'); contFor=data.content_per_unit||(p&&p.content_per_unit)||1; }
   else { contFor=(p&&p.content_per_unit)||(c&&c.content_per_unit)||1; }
   data.qty_kg=Math.round(qty*contFor*1000)/1000;
+  data.exercice=Number(V("s_exercice"))||curEx();
   if(isEdit){
     if(needsOnline()) return;
     var res=await sb.from('stock_entries').update(data).eq('id',id);
