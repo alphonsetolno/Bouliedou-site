@@ -2770,13 +2770,27 @@ function delActionnaire(id){
   });
 }
 /* Stock par catégorie valorisé au PRIX DE VENTE courant (pour les actionnaires) */
+/* Dernier prix de vente RÉELLEMENT pratiqué pour un produit (lu sur les ventes).
+   content_qty = poids vendu (unité de vente) ; amount = montant encaissé/dû.
+   Renvoie null si le produit n'a pas encore de vente chiffrée. */
+function lastSalePrice(pid){
+  var best=null, bestKey='';
+  (S.credits||[]).forEach(function(x){
+    if(x.product_id!==pid) return;
+    var cq=Number(x.content_qty)||0, amt=Number(x.amount)||0;
+    if(cq>0 && amt>0){ var k=String(x.date||'')+'~'+String(x.id||''); if(k>=bestKey){ bestKey=k; best=amt/cq; } }
+  });
+  return best;
+}
+/* Prix de vente retenu pour valoriser le stock : dernier prix réel, sinon prix de la fiche. */
+function saleUnitPrice(pid){ var lp=lastSalePrice(pid); if(lp!=null) return lp; var p=prodById(pid); return (p&&Number(p.price))||0; }
 function stockRapport(){
   var m=stockByProduct(), cats={}, totalVal=0;
   Object.keys(m).forEach(function(pid){
     var p=prodById(pid); if(!p) return;
     var c=prodCat(p), key=c?c.id:'__nc', u=prodUnits(pid), r=m[pid];
     var qty=(Number(r.ckyNet)||0)+(Number(r.routeNet)||0);
-    var val=qty*(Number(p.price)||0);
+    var val=qty*saleUnitPrice(pid);
     if(!cats[key]) cats[key]={name:(c?c.name:"Sans catégorie"), su:u.su, poids:0, valeur:0};
     cats[key].poids+=qty; cats[key].valeur+=val; totalVal+=val;
   });
