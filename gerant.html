@@ -1581,38 +1581,50 @@ function renderStock(){
     else if(x.kind==='sortie') tag=(x.reason==='triage')?'<span class="pill annulée" style="background:#fde8e8;color:var(--crit)">manque / triage</span>':(x.origin==='sale'?'<span class="pill annulée">vente</span>':'<span class="pill annulée">sortie</span>');
     else tag=isRoute?'<span class="pill nouvelle">en route</span>':'<span class="pill livrée">entrée · Conakry</span>';
     if(x._pending) tag+=' <span class="pill pending">⏳ en attente</span>';
+    var noCost=(x.kind==='entree'&&!x.amount);
     h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(x.label||"—")+'</span>'+((x.kind==='entree'&&x.amount)?'<span class="amt tnum">'+money(x.amount)+'</span>':'')+'</div>'
-      +'<div class="sub">'+tag+' '+mvKg(x)+' · '+fmtDate(x.date)+(x.supplier?(' · '+esc(x.supplier)):'')+((x.kind==='entree'&&x.paid===false)?' · <span style="color:var(--gold)">à crédit</span>':'')+'</div>'
-      +((isRoute&&!x._pending)?'<div style="margin-top:8px"><button class="btn btn-ghost" data-achemine="'+esc(x.product_id||'')+'" style="padding:7px 12px;font-size:12.5px">→ Acheminer vers Conakry</button></div>':'')+'</div>'
+      +'<div class="sub">'+tag+' '+mvKg(x)+' · '+fmtDate(x.date)+(x.supplier?(' · '+esc(x.supplier)):'')+((x.kind==='entree'&&x.paid===false)?' · <span style="color:var(--gold)">à crédit</span>':'')+(noCost?' · <span class="pill annulée" style="background:#fde8e8;color:var(--crit)">coût manquant</span>':'')+'</div>'
+      +((isRoute&&!x._pending)?'<div style="margin-top:8px"><button class="btn btn-ghost" data-achemine="'+esc(x.product_id||'')+'" style="padding:7px 12px;font-size:12.5px">→ Acheminer vers Conakry</button></div>':'')
+      +((x.kind==='entree'&&!x._pending)?'<div style="margin-top:8px"><button class="btn btn-ghost" data-editstock="'+x.id+'" style="padding:7px 12px;font-size:12.5px">Modifier</button></div>':'')+'</div>'
       +(x._pending?'':(x.kind==='entree'?attachBtns('stock',x.id):'')+'<button class="del" data-del="stock_entries:'+x.id+'" aria-label="Supprimer">×</button>')+'</div>';
   }); h+='</div></div>'; }
   return h;
 }
-function stockForm(kind){
+function stockForm(kind, entry){
+  var e=entry||{}, isEdit=!!e.id;
+  if(isEdit) kind=e.kind;
   var isEnt=kind!=='sortie';
-  var h='<h3>'+(isEnt?"Entrée de stock (achat)":"Sortie de stock")+'</h3>';
+  var h='<h3>'+(isEdit?"Modifier l'entrée":(isEnt?"Entrée de stock (achat)":"Sortie de stock"))+'</h3>';
   h+='<div class="field"><label for="s_prod">Produit</label><select id="s_prod">'+allProdOptions()+'</select></div>';
-  h+=fld("Désignation","text","s_label","","Nom de la marchandise");
-  h+='<div class="field"><label>Quantité (<span id="s_unit">unité</span>)</label><input id="s_qty" type="number" inputmode="decimal" min="0" placeholder="0"></div>';
+  h+=fld("Désignation","text","s_label",(e.label||""),"Nom de la marchandise");
+  h+='<div class="field"><label>Quantité (<span id="s_unit">unité</span>)</label><input id="s_qty" type="number" inputmode="decimal" min="0" value="'+(e.qty!=null?esc(e.qty):'')+'" placeholder="0"></div>';
   if(isEnt){
     h+='<div class="field"><label for="s_location">Emplacement</label><select id="s_location"><option value="conakry">Magasin de Conakry (disponible)</option><option value="route">Acheté — non encore acheminé</option></select></div>';
     h+='<div class="field-row">'
-      +'<div class="field"><label>Contenance (<span id="s_su">kg</span>/<span id="s_ou">sac</span>)</label><input id="s_content" type="number" inputmode="decimal" min="0" placeholder="ex : 80"></div>'
-      +'<div class="field"><label>Prix du <span id="s_su2">kg</span> (FG)</label><input id="s_price" type="number" inputmode="numeric" min="0" placeholder="0"></div>'
+      +'<div class="field"><label>Contenance (<span id="s_su">kg</span>/<span id="s_ou">sac</span>)</label><input id="s_content" type="number" inputmode="decimal" min="0" value="'+(e.content_per_unit!=null?esc(e.content_per_unit):'')+'" placeholder="ex : 80"></div>'
+      +'<div class="field"><label>Prix du <span id="s_su2">kg</span> (FG)</label><input id="s_price" type="number" inputmode="numeric" min="0" value="'+(e.unit_price!=null?esc(e.unit_price):'')+'" placeholder="0"></div>'
     +'</div>';
-    h+=fld("Coût total (FG)","number","s_amount","","0");
+    h+=fld("Coût total (FG)","number","s_amount",(e.amount!=null?e.amount:""),"0");
     h+='<div class="hint" id="s_preview" style="margin:-4px 0 12px"></div>';
-    h+=fld("Fournisseur","text","s_supplier","","(facultatif)");
+    h+=fld("Fournisseur","text","s_supplier",(e.supplier||""),"(facultatif)");
     h+='<div class="field"><label for="s_paid">Règlement</label><select id="s_paid"><option value="paye">Payé comptant (sort de la caisse / banque)</option><option value="credit">À crédit — je paierai le fournisseur plus tard</option></select></div>';
-    h+=methodField("s_method","caisse");
+    h+=methodField("s_method",(e.method||"caisse"));
   }
-  h+=fld("Date","date","s_date",today(),"");
-  h+='<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-savestock="'+(isEnt?'entree':'sortie')+'">Enregistrer</button></div>';
+  h+=fld("Date","date","s_date",(e.date||today()),"");
+  h+='<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-savestock="'+(isEdit?('edit:'+kind+':'+e.id):(isEnt?'entree':'sortie'))+'">Enregistrer</button></div>';
   openSheet(h);
   var sel=document.getElementById("s_prod");
-  sel.addEventListener("change",stockProdSync);
-  if(isEnt){ ["s_qty","s_content","s_price"].forEach(function(id){ var e=document.getElementById(id); if(e) e.addEventListener("input",stockRecalc); }); }
+  if(sel){ sel.value=e.product_id||""; sel.addEventListener("change",stockProdSync); }
+  if(isEnt){
+    var locEl=document.getElementById("s_location"); if(locEl) locEl.value=e.location||'conakry';
+    var paidEl=document.getElementById("s_paid"); if(paidEl) paidEl.value=(e.paid===false)?'credit':'paye';
+    ["s_qty","s_content","s_price"].forEach(function(id){ var el=document.getElementById(id); if(el) el.addEventListener("input",stockRecalc); });
+  }
   stockProdSync();
+  if(isEdit){
+    var lab=document.getElementById("s_label"); if(lab) lab.value=e.label||(prodById(e.product_id)?prodById(e.product_id).name:"");
+    var amtEl=document.getElementById("s_amount"); if(amtEl && e.amount!=null) amtEl.value=e.amount;
+  }
 }
 function stockProdSync(){
   var sel=document.getElementById("s_prod"); if(!sel) return;
@@ -1636,16 +1648,24 @@ function stockRecalc(){
   if(total>0){ amtEl.value=Math.round(total); if(pv) pv.innerHTML='Total : <b>'+money(total)+'</b> <span style="color:var(--muted)">('+rnd(qty)+' × '+rnd(cont||1)+' × '+money(price)+')</span>'; }
   else if(pv){ pv.textContent=''; }
 }
-async function saveStock(kind){
+async function saveStock(arg){
+  var isEdit=false, id=null, kind=arg;
+  if(String(arg).indexOf('edit:')===0){ var parts=String(arg).split(':'); isEdit=true; kind=parts[1]; id=parts[2]; }
   var pid=V("s_prod")||null, p=pid?prodById(pid):null, c=p?prodCat(p):null;
   var qty=numOrNull("s_qty"); if(!qty||qty<=0){ toast("Indiquez la quantité."); return; }
   var data={kind:kind, product_id:pid, label:V("s_label")||(p?p.name:(kind==='entree'?"Entrée":"Sortie")), qty:qty, unit:c?c.order_unit:null, date:V("s_date")||today()};
   var contFor;
-  if(kind==='entree'){ data.amount=Number(V("s_amount"))||0; data.supplier=V("s_supplier")||null; data.content_per_unit=numOrNull("s_content"); data.unit_price=numOrNull("s_price"); data.location=V("s_location")||'conakry'; data.method=V("s_method")||'caisse'; if(V("s_paid")==='credit') data.paid=false; contFor=data.content_per_unit||(p&&p.content_per_unit)||1; }
+  if(kind==='entree'){ data.amount=Number(V("s_amount"))||0; data.supplier=V("s_supplier")||null; data.content_per_unit=numOrNull("s_content"); data.unit_price=numOrNull("s_price"); data.location=V("s_location")||'conakry'; data.method=V("s_method")||'caisse'; data.paid=(V("s_paid")!=='credit'); contFor=data.content_per_unit||(p&&p.content_per_unit)||1; }
   else { contFor=(p&&p.content_per_unit)||(c&&c.content_per_unit)||1; }
   data.qty_kg=Math.round(qty*contFor*1000)/1000;
-  var r=await saveOp({type:'stock', table:'stock_entries', payload:data});
-  finishEntry(r);
+  if(isEdit){
+    if(needsOnline()) return;
+    var res=await sb.from('stock_entries').update(data).eq('id',id);
+    finishEntry(res.error?{error:res.error.message}:{ok:true});
+  } else {
+    var r=await saveOp({type:'stock', table:'stock_entries', payload:data});
+    finishEntry(r);
+  }
 }
 /* ===== ACHEMINEMENT (route → Conakry), partiel, en kg ===== */
 function routeSacs(pid){ var u=prodUnits(pid); var av=stockByProduct()[pid]; return av?(av.routeNet/(u.content>0?u.content:1)):0; }
@@ -4242,7 +4262,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4250,6 +4270,7 @@ document.addEventListener("click",function(e){
   else if(d.tab!==undefined){ currentId=null; view=d.tab; render(); }
   else if(d.go!==undefined){ currentId=null; view=d.go; window.scrollTo(0,0); render(); }
   else if(d.addstock!==undefined){ stockForm(d.addstock); }
+  else if(d.editstock!==undefined){ stockForm(null,(S.stock||[]).find(function(x){return x.id===d.editstock;})); }
   else if(d.savestock!==undefined){ saveStock(d.savestock); }
   else if(d.receivestock!==undefined){ receiveStock(d.receivestock); }
   else if(d.achemine!==undefined){ achemineForm(d.achemine||null); }
