@@ -443,7 +443,7 @@ var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 var ME=null, ROLE=null;
 var S={clients:[],products:[],orders:[],deliveries:[],credits:[],payments:[],categories:[],stock:[],expenses:[],rules:[],people:[],backups:[],redemptions:[],exercices:[],dividendes:[],actionnaires:[]};
-var view="home", currentId=null, search="", profitPeriod="month", actFilter="all", homePeriod="month", cashPeriod="month", anaPeriod="month", expMonth=null, exYear=String(new Date().getFullYear());
+var view="home", currentId=null, search="", profitPeriod="month", actFilter="all", homePeriod="month", cashPeriod="month", anaPeriod="month", expMonth=null, exYear=String(new Date().getFullYear()), exInit=false;
 var clientFilter="all", clientProd="", hideBal=lsGet('bgb_hidebal',false);
 /* petits pictogrammes (SVG) pour l'accueil et les clients */
 var IC={
@@ -1025,6 +1025,9 @@ async function loadAll(){
   S.loanPayments = (r[15]&&r[15].data)||[];
   S.dividendes = (r[16]&&r[16].data)||[];
   S.exercices = (r[17]&&r[17].data)||[];
+  // Au tout premier chargement, se caler sur l'exercice réel en cours (activité à partir de 2027),
+  // et non sur l'année civile — important pour l'assistant qui n'a pas de sélecteur d'exercice.
+  if(!exInit){ exYear=String(rapportExercice()); exInit=true; }
   if(exYears().indexOf(curEx())<0){ var _ys=exYears(); exYear=String(_ys.length?_ys[0]:new Date().getFullYear()); }
   if(!err){ cacheSnap(); }
   applyPendingToState();
@@ -1212,9 +1215,14 @@ function renderHome(){
     h+=fiscalPanel();
     return h;
   }
-  /* --- Vue assistant (sans finances) --- */
+  /* --- Vue assistant (sans finances détaillées, mais caisse + stock) --- */
+  h+=exBadgeRO();
   h+=quickActions();
-  h+='<div class="kpis" style="margin-top:14px">';
+  h+='<div class="dash-grid" style="margin-top:14px">';
+  h+='<div class="dash-card" style="border-left-color:var(--good)"><div class="dc-top"><span class="dc-lab">Caisse</span></div><div class="dc-val tnum" style="color:var(--good)">'+money(treasury('all').caisse)+'</div><div class="dc-sub">espèces disponibles</div></div>';
+  h+=dashCard("Stock", money(stockLevels().total), "var(--green)", "stock", "valeur disponible", "var(--ink)");
+  h+='</div>';
+  h+='<div class="kpis" style="margin-top:12px">';
   h+=kpi("Clients",S.clients.length,"var(--green)",false);
   h+=kpi("Commandes à traiter",nouvelles,"var(--warn)",false);
   h+='</div>';
@@ -2610,6 +2618,13 @@ function rcGen(){ rcSync(); if(RC.amount<=0){ toast("Indiquez un montant."); ret
 }
 
 /* ===== EXERCICES (bascule / archives / nouvel exercice) ===== */
+/* Badge d'exercice en lecture seule (assistant : pas de changement d'exercice). */
+function exBadgeRO(){
+  var y=curEx();
+  return '<div style="display:flex;align-items:center;gap:10px;background:var(--green-deep,#06382C);color:#fff;border-radius:14px;padding:11px 14px;margin-bottom:12px">'
+    +'<span style="display:flex;flex-direction:column;align-items:flex-start;line-height:1.15"><span style="font-size:11px;color:var(--gold-soft,#D8B65F);font-weight:700;letter-spacing:.08em;text-transform:uppercase">Exercice en cours</span>'
+    +'<span style="font-family:\'Montserrat\';font-weight:800;font-size:17px">Année '+y+'</span></span></div>';
+}
 function exPill(){
   var y=curEx(), closed=exClosed(y);
   return '<button data-exswitch="1" style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--green-deep,#06382C);color:#fff;border:none;border-radius:14px;padding:11px 14px;margin-bottom:12px;cursor:pointer">'
