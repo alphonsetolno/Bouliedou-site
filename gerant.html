@@ -443,7 +443,7 @@ var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 var ME=null, ROLE=null;
 var S={clients:[],products:[],orders:[],deliveries:[],credits:[],payments:[],categories:[],stock:[],expenses:[],rules:[],people:[],backups:[],redemptions:[],exercices:[],dividendes:[],actionnaires:[]};
-var view="home", currentId=null, search="", profitPeriod="month", actFilter="all", homePeriod="month", cashPeriod="month", anaPeriod="month", expMonth=null, exYear=String(new Date().getFullYear()), exInit=false;
+var view="home", currentId=null, search="", profitPeriod="month", actFilter="all", homePeriod="month", cashPeriod="month", anaPeriod="month", expMonth=null, exYear=String(new Date().getFullYear()), exInit=false, margePeriod="month";
 var clientFilter="all", clientProd="", hideBal=lsGet('bgb_hidebal',false);
 /* petits pictogrammes (SVG) pour l'accueil et les clients */
 var IC={
@@ -1035,7 +1035,7 @@ async function loadAll(){
 
 /* ===== RENDER ===== */
 function render(){
-  var activeTab = (["menu","catalog","stock","expenses","profit","backup","rewards","activity","security","prodreport","cash","exercice","analyse","opening","suppliers","owner","export","assets","recouvrement","restock","loans","documents"].indexOf(view)>=0)?"menu":view;
+  var activeTab = (["menu","catalog","stock","expenses","profit","backup","rewards","activity","security","prodreport","cash","exercice","analyse","opening","suppliers","owner","export","assets","recouvrement","restock","loans","documents","marge"].indexOf(view)>=0)?"menu":view;
   document.querySelectorAll(".tab").forEach(function(b){ b.classList.toggle("on", b.dataset.tab===activeTab && !currentId); });
   var root=document.getElementById("root");
   document.body.classList.toggle("role-assistant", !isAdmin());
@@ -1043,7 +1043,7 @@ function render(){
   var ha=document.getElementById("headAv"); if(ha) ha.textContent=ME?initials(ME.full_name):"";
   if(currentId){ root.innerHTML=renderClient(currentId); return; }
   root.innerHTML = view==="home"?renderHome() : view==="clients"?renderClients() : view==="orders"?renderOrders()
-    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : view==="actionnaires"?renderActionnaires() : renderCatalog();
+    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="marge"?renderMarge() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : view==="actionnaires"?renderActionnaires() : renderCatalog();
 }
 function renderMenu(){
   var admin=isAdmin();
@@ -1067,6 +1067,7 @@ function renderMenu(){
   if(admin) h+=mc("cash","Caisse & Banque","Espèces, banque et transferts","gold");
   h+=mc("expenses","Dépenses","Salaires, loyer, électricité…","red");
   h+=mc("profit","Bénéfice","Ventes − achats − dépenses","green");
+  h+=mc("marge","Marge par produit","Ventes − coût des marchandises vendues","green");
   if(admin) h+=mc("recouvrement","Recouvrement","Clients à relancer par ancienneté","gold");
   if(admin) h+=mc("suppliers","Dettes fournisseurs","Ce que vous devez aux fournisseurs","red");
   if(admin) h+=mc("owner","Apports & retraits","Argent que vous mettez ou retirez","gold");
@@ -1182,6 +1183,7 @@ function renderHome(){
     var achPer = S.stock.filter(function(x){return x.kind==='entree'&&!isOpening(x)&&rowEx(x)===curEx()&&inPer(x.date,per);}).reduce(function(a,x){return a+(Number(x.amount)||0);},0);
     var amPer = amortCharge(per), loanIntPer = loanInterestCharge(per);
     var benefPer = caPer - achPer - depPer - amPer - loanIntPer;
+    var margePer = margeTotal(per);
     var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
     var lv=stockLevels(), dette=supplierDebtTotal();
     var avancesTot=S.clients.reduce(function(a,c){ return a+(totals(c.id).avance||0); },0);
@@ -1197,7 +1199,9 @@ function renderHome(){
       +perfCell("Encaissements", money(encPer), "cash", IC.card, "good", "var(--good)")
       +perfCell("Dépenses", money(depPer), "expenses", IC.receipt, "red", "var(--crit)")
       +perfCell("Résultat estimé", money(benefPer), "profit", MENU_IC.profit, (benefPer>=0?"gold":"red"), (benefPer>=0?"var(--good)":"var(--crit)"))
-      +'</div></div>';
+      +'</div>'
+      +dashCard("Marge après vente · "+pl.toLowerCase(), money(margePer), "var(--gold)", "marge", "ventes − coût des marchandises vendues · voir par produit", (margePer>=0?"var(--good)":"var(--crit)"))
+      +'</div>';
     /* Bannière créances */
     h+='<button class="alert-cre" data-go="recouvrement"><span class="ac-ic">'+IC.coins+'</span>'
       +'<span class="ac-m"><span class="ac-t">Créances clients</span><span class="ac-s">Solde global à recouvrer</span>'
@@ -1762,7 +1766,49 @@ async function saveTriage(){
 }
 
 /* ===== DÉPENSES ===== */
-function catLabel(c){ var m={salaire:"Salaire",transport:"Transport",electricite:"Électricité",loyer:"Loyer",communication:"Communication",walike:"Walikè",gardiennage:"Gardiennage",recompense_client:"Récompenses aux clients",assurance:"Assurance",cadeau_equipe:"Cadeaux à l'équipe",autre:"Autre",paiement_fournisseur:"Paiement fournisseur",apport:"Apport du propriétaire",retrait:"Retrait du propriétaire"}; return m[c]||c||"Autre"; }
+function catLabel(c){ var m={salaire:"Salaire",transport:"Transport",emballage:"Emballage / Embarquement",electricite:"Électricité",loyer:"Loyer",communication:"Communication",walike:"Walikè",gardiennage:"Gardiennage",impot:"Impôt / Taxe",recompense_client:"Récompenses aux clients",assurance:"Assurance",cadeau_equipe:"Cadeaux à l'équipe",autre:"Autre",paiement_fournisseur:"Paiement fournisseur",apport:"Apport du propriétaire",retrait:"Retrait du propriétaire"}; return m[c]||c||"Autre"; }
+/* Dépenses « communes » (charges générales) : pas de rattachement à une marchandise. */
+var EXP_COMMON={loyer:1,electricite:1,communication:1,gardiennage:1,assurance:1,salaire:1,impot:1};
+function expIsCommon(c){ return !!EXP_COMMON[c]; }
+/* Options de catégorie de marchandises (interfaces/produits) pour rattacher une dépense. */
+function prodCatOptions(sel){ return '<option value="">— Commune (toutes marchandises) —</option>'+(S.categories||[]).map(function(c){ return '<option value="'+c.id+'"'+((sel===c.id)?' selected':'')+'>'+esc(c.name)+'</option>'; }).join(''); }
+function prodCatLabel(id){ var c=(S.categories||[]).find(function(x){return x.id===id;}); return c?c.name:''; }
+/* ===== MARGE APRÈS VENTE (ventes − coût d'achat des marchandises vendues) ===== */
+/* COGS d'une vente = poids vendu (content_qty) × coût moyen pondéré d'achat du produit. */
+function marginByPeriod(per){
+  var SBP=stockByProduct(), by={}, total=0;
+  S.credits.forEach(function(x){
+    if(rowEx(x)!==curEx()||!inPer(x.date,per)) return;
+    var rev=Number(x.amount)||0, kg=Number(x.content_qty)||0;
+    var avg=(SBP[x.product_id]||{}).avg||0, cogs=kg*avg;
+    var pid=x.product_id||'__nc';
+    if(!by[pid]) by[pid]={pid:x.product_id||null, name:(prodById(x.product_id)?prodById(x.product_id).name:(x.label||'Autre / divers')), kg:0, rev:0, cogs:0};
+    by[pid].kg+=kg; by[pid].rev+=rev; by[pid].cogs+=cogs; total+=(rev-cogs);
+  });
+  var rows=Object.keys(by).map(function(k){ var r=by[k]; r.marge=r.rev-r.cogs; r.pct=(r.rev>0?Math.round(r.marge/r.rev*100):0); return r; }).sort(function(a,b){return b.marge-a.marge;});
+  return {total:total, rows:rows};
+}
+function margeTotal(per){ return marginByPeriod(per).total; }
+function renderMarge(){
+  var per=margePeriod, pl=perLabel(per);
+  var mb=marginByPeriod(per);
+  var h='<button class="add-link" data-go="home" style="margin:2px 0 12px">‹ Accueil</button>';
+  h+='<div class="view-title">Marge après vente</div><p class="view-sub">Ventes − coût d\'achat des marchandises réellement vendues (au coût moyen pondéré). Par produit, sur la période choisie.</p>';
+  h+=periodBar(per,"margeper");
+  h+='<div class="d-head" style="margin-top:6px"><div class="t" style="color:var(--gold-soft)">Marge '+esc(pl.toLowerCase())+'</div>'
+    +'<h2 style="font-size:27px;margin-top:4px;color:'+(mb.total>=0?'var(--good)':'var(--crit)')+'">'+money(mb.total)+'</h2>'
+    +'<div class="t" style="margin-top:6px">Ventes − coût des marchandises vendues</div></div>';
+  h+='<div class="section-h"><h2>Par produit vendu</h2></div>';
+  if(!mb.rows.length){ h+='<div class="item-empty">Aucune vente sur cette période.</div>'; return h; }
+  h+='<div class="card"><div class="items">';
+  mb.rows.forEach(function(r){
+    h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(r.name)+'</span><span class="amt tnum" style="color:'+(r.marge>=0?'var(--good)':'var(--crit)')+'">'+money(r.marge)+'</span></div>'
+      +'<div class="sub">'+(r.kg>0?(rnd(r.kg)+' kg vendus · '):'')+'ventes '+money(r.rev)+' · coût '+money(r.cogs)+' · marge '+r.pct+' %</div></div></div>';
+  });
+  h+='</div></div>';
+  h+='<div class="hint" style="margin-top:12px;line-height:1.6">La marge ne tient pas compte des charges générales (loyer, salaires, électricité…) ni des dépenses rattachées aux marchandises ; c\'est le gain brut sur la revente. Le résultat net figure dans « Bénéfice ».</div>';
+  return h;
+}
 
 /* ===== PIÈCES JUSTIFICATIVES (photos de factures / reçus) ===== */
 /* Les images sont compressées dans l'application puis stockées dans la table
@@ -1908,17 +1954,18 @@ function renderExpenses(){
   h+='<div class="card"><div class="items">'; exps.forEach(function(x){
     var pm=Math.max(1,Math.round(Number(x.prepaid_months)||1));
     h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(x.label||catLabel(x.category))+(x._pending?' <span class="pill pending">⏳ en attente</span>':'')+'</span><span class="amt tnum" style="color:var(--crit)">'+money(x.amount)+'</span></div>'
-      +'<div class="sub">'+esc(catLabel(x.category))+' · '+fmtDate(x.date)+(pm>1?' · <span style="color:var(--gold)">payé d\'avance, étalé sur '+pm+' mois'+(x.prepaid_start?(' dès '+esc(monthLabel(x.prepaid_start))):'')+'</span>':'')+'</div></div>'
+      +'<div class="sub">'+esc(catLabel(x.category))+(x.prod_category?' · <span style="color:var(--green)">'+esc(prodCatLabel(x.prod_category))+'</span>':'')+' · '+fmtDate(x.date)+(pm>1?' · <span style="color:var(--gold)">payé d\'avance, étalé sur '+pm+' mois'+(x.prepaid_start?(' dès '+esc(monthLabel(x.prepaid_start))):'')+'</span>':'')+'</div></div>'
       +(x._pending?'':attachBtns('expense',x.id)+'<button class="del" data-repeatexp="'+x.id+'" title="Répéter cette dépense" style="color:var(--green)">↻</button><button class="del" data-del="expenses:'+x.id+'" aria-label="Supprimer">×</button>')+'</div>';
   }); h+='</div></div>';
   return h;
 }
 function expenseForm(pre){
   pre=pre||{};
-  var cats=[["salaire","Salaire"],["transport","Transport"],["electricite","Électricité"],["loyer","Loyer"],["communication","Communication"],["walike","Walikè"],["gardiennage","Gardiennage"],["recompense_client","Récompenses aux clients"],["assurance","Assurance"],["cadeau_equipe","Cadeaux à l'équipe"],["autre","Autre"]];
+  var cats=[["salaire","Salaire"],["transport","Transport"],["emballage","Emballage / Embarquement"],["electricite","Électricité"],["loyer","Loyer"],["communication","Communication"],["walike","Walikè"],["gardiennage","Gardiennage"],["impot","Impôt / Taxe"],["recompense_client","Récompenses aux clients"],["assurance","Assurance"],["cadeau_equipe","Cadeaux à l'équipe"],["autre","Autre"]];
   var opts=cats.map(function(c){return '<option value="'+c[0]+'">'+c[1]+'</option>';}).join('');
   openSheet('<h3>Nouvelle dépense</h3>'
     +'<div class="field"><label for="x_cat">Catégorie</label><select id="x_cat">'+opts+'</select></div>'
+    +'<div class="field" id="x_prodcat_wrap"><label for="x_prodcat">Marchandise concernée</label><select id="x_prodcat">'+prodCatOptions(pre.prod_category)+'</select><div class="hint" style="margin-top:4px">Rattacher cette dépense à une catégorie de marchandises (transport, emballage, walikè…). Laissez « Commune » pour les charges générales (loyer, électricité, salaire…).</div></div>'
     +fld("Libellé","text","x_label","","Ex : Salaire de septembre")
     +'<div class="field-row">'+fld("Montant (FG)","number","x_amount","","0")+fld("Date","date","x_date",today(),"")+'</div>'
     +methodField("x_method","caisse")
@@ -1933,14 +1980,19 @@ function expenseForm(pre){
   if(pre.label!=null){ var ls=document.getElementById("x_label"); if(ls) ls.value=pre.label; }
   if(pre.amount!=null){ var as=document.getElementById("x_amount"); if(as) as.value=pre.amount; }
   if(pre.method){ var ms=document.getElementById("x_method"); if(ms) ms.value=pre.method; }
+  var xc=document.getElementById("x_cat"); if(xc) xc.addEventListener("change",expCatSync);
+  expCatSync();
 }
+/* Affiche le rattachement marchandise seulement pour les dépenses non communes. */
+function expCatSync(){ var cat=V("x_cat"); var w=document.getElementById("x_prodcat_wrap"); if(w) w.style.display=expIsCommon(cat)?'none':''; }
 function repeatExpense(id){
   var x=S.expenses.find(function(e){return e.id===id;}); if(!x) return;
-  expenseForm({category:x.category, label:x.label, amount:x.amount, method:payMethod(x)});
+  expenseForm({category:x.category, label:x.label, amount:x.amount, method:payMethod(x), prod_category:x.prod_category});
 }
 async function saveExpense(){
   var amt=Number(V("x_amount"))||0; if(amt<=0){ toast("Indiquez un montant."); return; }
   var data={category:V("x_cat")||"autre", label:V("x_label")||null, amount:amt, date:V("x_date")||today(), note:V("x_note")||null, method:V("x_method")||'caisse'};
+  if(!expIsCommon(data.category)){ var pc=V("x_prodcat"); if(pc) data.prod_category=pc; } /* rattachement marchandise (colonne prod_category à ajouter côté Supabase) */
   var pm=Math.max(1, Math.round(Number(V("x_prepaid"))||1));
   if(pm>1){ data.prepaid_months=pm; var ps=V("x_prepaid_start"); if(ps && ps.length>=7) data.prepaid_start=ps; } /* envoyé seulement si > 1 (colonnes à ajouter côté Supabase) */
   var r=await saveOp({type:'expense', table:'expenses', payload:data});
@@ -4296,7 +4348,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-margeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4315,6 +4367,7 @@ document.addEventListener("click",function(e){
   else if(d.saveexp!==undefined){ saveExpense(); }
   else if(d.profper!==undefined){ profitPeriod=d.profper; render(); }
   else if(d.homeper!==undefined){ homePeriod=d.homeper; render(); }
+  else if(d.margeper!==undefined){ margePeriod=d.margeper; render(); }
   else if(d.cfilter!==undefined){ clientFilter=d.cfilter; currentId=null; view="clients"; window.scrollTo(0,0); render(); }
   else if(d.cprod!==undefined){ clientProd=d.cprod; render(); }
   else if(d.fullbackup!==undefined){ exportFullBackup(); }
