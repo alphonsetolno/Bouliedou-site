@@ -927,6 +927,7 @@ function loanInterestOfMonth(key){ return (S.loanPayments||[]).reduce(function(a
 function payMethod(x){ return (x&&x.method==='banque')?'banque':'caisse'; }
 function exRow(y){ return (S.exercices||[]).find(function(x){return Number(x.year)===Number(y||curEx());}); }
 function openCaisse(y){ var r=exRow(y); return r?(Number(r.open_caisse)||0):0; }
+function openCaisseConakry(y){ var r=exRow(y); return r?(Number(r.open_caisse_conakry)||0):0; }
 function openBanque(y){ var r=exRow(y); return r?(Number(r.open_banque)||0):0; }
 function treasury(per){
   function inp(d){ return (per==='all'||!per)?true:inPer(d,per); }
@@ -951,7 +952,7 @@ function treasury(per){
   (S.loans||[]).forEach(function(l){ if(!exOK(l,l.start_date)||!inp(l.start_date))return; var v=Number(l.principal)||0; if(payMethod(l)==='banque') bkLoanIn+=v; else ckLoanIn+=v; });
   (S.loanPayments||[]).forEach(function(x){ if(!exOK(x,x.date)||!inp(x.date))return; var v=(Number(x.interest)||0)+(Number(x.capital)||0); if(payMethod(x)==='banque') bkLoanOut+=v; else ckLoanOut+=v; });
   var _bal=(per==='all'||!per);
-  t.caisse = (_bal?openCaisse(curEx()):0) + t.ckIn - t.ckOutDep - t.ckOutAch - t.ckOutFour - t.ckOutAsset - t.ck2bk + t.bk2ck + t.ckInOwner - t.ckOutOwner + ckLoanIn - ckLoanOut;
+  t.caisse = (_bal?(openCaisse(curEx())+openCaisseConakry(curEx())):0) + t.ckIn - t.ckOutDep - t.ckOutAch - t.ckOutFour - t.ckOutAsset - t.ck2bk + t.bk2ck + t.ckInOwner - t.ckOutOwner + ckLoanIn - ckLoanOut;
   t.banque = (_bal?openBanque(curEx()):0) + t.bkIn - t.bkOutDep - t.bkOutAch - t.bkOutFour - t.bkOutAsset - t.bk2ck + t.ck2bk + t.bkInOwner - t.bkOutOwner + bkLoanIn - bkLoanOut;
   t.total  = t.caisse + t.banque;
   t.inflow = t.ckIn + t.bkIn + t.ckInOwner + t.bkInOwner + ckLoanIn + bkLoanIn;
@@ -959,6 +960,21 @@ function treasury(per){
   t.net    = t.inflow - t.outflow;
   return t;
 }
+/* Solde de la CAISSE CONAKRY seule (opérations espèces étiquetées caisse='conakry').
+   La caisse Guéckédou = caisse totale (treasury) − caisse Conakry : les deux somment toujours au total. */
+function caisseConakry(per){
+  function inp(d){ return (per==='all'||!per)?true:inPer(d,per); }
+  function exOK(x,df){ var e=Number(x&&x.exercice); if(e) return e===curEx(); var dd=df||(x&&x.date); return (Number(String(dd||'').slice(0,4))||0)===curEx(); }
+  var c=(per==='all'||!per)?openCaisseConakry(curEx()):0;
+  S.payments.forEach(function(x){ if(payMethod(x)==='caisse'&&x.caisse==='conakry'&&exOK(x,x.date)&&inp(x.date)) c+=Number(x.amount)||0; });
+  S.expenses.forEach(function(x){ if(x.caisse!=='conakry'||!exOK(x,x.date)||!inp(x.date)) return; var a=Number(x.amount)||0;
+    if(isCashMove(x)){ if(payMethod(x)==='banque') c+=a; else c-=a; }      /* banque→Conakry : +  ·  Conakry→banque : − */
+    else if(payMethod(x)==='caisse'){ if(x.category==='apport') c+=a; else c-=a; } /* apport + ; dépense / fournisseur / retrait − */
+  });
+  (S.assets||[]).forEach(function(a){ if(a.caisse==='conakry'&&payMethod(a)==='caisse'&&exOK(a,a.date)&&inp(a.date)) c-=Number(a.cost)||0; });
+  return c;
+}
+function caisseGueckedou(per){ return treasury(per).caisse - caisseConakry(per); }
 function toast(m){ var t=document.getElementById("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(t._t); t._t=setTimeout(function(){t.classList.remove("show");},1900); }
 function isAdmin(){ return ROLE==='admin'; }
 function clientName(id){ var c=S.clients.find(function(x){return x.id===id;}); return c?c.full_name:'—'; }
@@ -1167,7 +1183,8 @@ function heroCard(){
     +'<button class="hero-eye" data-togglebal="1" aria-label="Masquer le solde">'+(hideBal?IC.eyeoff:IC.eye)+'</button></div>'
     +'<div class="hero-val tnum">'+money(tz.total)+'</div>'
     +'<div class="hero-rule"></div>'
-    +'<div class="hero-split"><div class="hero-cell"><div class="hk">Caisse</div><div class="hv tnum">'+money(tz.caisse)+'</div></div>'
+    +'<div class="hero-split"><div class="hero-cell"><div class="hk">Caisse Guéckédou</div><div class="hv tnum">'+money(caisseGueckedou('all'))+'</div></div>'
+    +'<div class="hero-cell"><div class="hk">Caisse Conakry</div><div class="hv tnum">'+money(caisseConakry('all'))+'</div></div>'
     +'<div class="hero-cell"><div class="hk">Banque</div><div class="hv tnum">'+money(tz.banque)+'</div></div></div>'
     +'</div>';
 }
@@ -1977,6 +1994,7 @@ function expenseForm(pre){
     +fld("Libellé","text","x_label","","Ex : Salaire de septembre")
     +'<div class="field-row">'+fld("Montant (FG)","number","x_amount","","0")+fld("Date","date","x_date",today(),"")+'</div>'
     +methodField("x_method","caisse")
+    +caisseField("x_caisse",pre.caisse)
     +'<div class="field-row">'
       +'<div class="field"><label for="x_prepaid">Payé d\'avance — mois couverts</label><input id="x_prepaid" type="number" inputmode="numeric" min="1" value="1"></div>'
       +'<div class="field"><label for="x_prepaid_start">Début de la couverture</label><input id="x_prepaid_start" type="month" value="'+today().slice(0,7)+'"></div>'
@@ -1990,17 +2008,19 @@ function expenseForm(pre){
   if(pre.method){ var ms=document.getElementById("x_method"); if(ms) ms.value=pre.method; }
   var xc=document.getElementById("x_cat"); if(xc) xc.addEventListener("change",expCatSync);
   expCatSync();
+  wireCaisseToggle("x_method","x_caisse");
 }
 /* Affiche le rattachement marchandise seulement pour les dépenses non communes. */
 function expCatSync(){ var cat=V("x_cat"); var w=document.getElementById("x_prodcat_wrap"); if(w) w.style.display=expIsCommon(cat)?'none':''; }
 function repeatExpense(id){
   var x=S.expenses.find(function(e){return e.id===id;}); if(!x) return;
-  expenseForm({category:x.category, label:x.label, amount:x.amount, method:payMethod(x), prod_category:x.prod_category});
+  expenseForm({category:x.category, label:x.label, amount:x.amount, method:payMethod(x), prod_category:x.prod_category, caisse:x.caisse});
 }
 async function saveExpense(){
   var amt=Number(V("x_amount"))||0; if(amt<=0){ toast("Indiquez un montant."); return; }
   var data={category:V("x_cat")||"autre", label:V("x_label")||null, amount:amt, date:V("x_date")||today(), note:V("x_note")||null, method:V("x_method")||'caisse'};
   if(!expIsCommon(data.category)){ var pc=V("x_prodcat"); if(pc) data.prod_category=pc; } /* rattachement marchandise (colonne prod_category à ajouter côté Supabase) */
+  if(data.method==='caisse' && V("x_caisse")==='conakry') data.caisse='conakry'; /* lieu de caisse (colonne caisse à ajouter côté Supabase) */
   var pm=Math.max(1, Math.round(Number(V("x_prepaid"))||1));
   if(pm>1){ data.prepaid_months=pm; var ps=V("x_prepaid_start"); if(ps && ps.length>=7) data.prepaid_start=ps; } /* envoyé seulement si > 1 (colonnes à ajouter côté Supabase) */
   var r=await saveOp({type:'expense', table:'expenses', payload:data});
@@ -2707,14 +2727,15 @@ function treasuryOpeningForm(){
   var y=curEx(), r=exRow(y)||{};
   openSheet('<h3>Solde d\'ouverture — exercice '+y+'</h3>'
     +'<p class="view-sub" style="margin:0 0 10px">Montants réellement présents en caisse et en banque au début de l\'exercice '+y+'. Ils s\'ajoutent aux mouvements de l\'année pour donner les soldes affichés.</p>'
-    +fld("Caisse (espèces) au départ (GNF)","number","to_caisse",(r.open_caisse||''),"0")
+    +fld("Caisse Guéckédou au départ (GNF)","number","to_caisse",(r.open_caisse||''),"0")
+    +fld("Caisse Conakry au départ (GNF)","number","to_caisse_con",(r.open_caisse_conakry||''),"0")
     +fld("Banque au départ (GNF)","number","to_banque",(r.open_banque||''),"0")
     +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-tosave="'+y+'">Enregistrer</button></div>');
 }
 async function saveTreasuryOpening(y){
   if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
   if(needsOnline()) return;
-  var res=await sb.from('exercices').upsert({year:Number(y), status:exStatus(y), open_caisse:Number(V("to_caisse"))||0, open_banque:Number(V("to_banque"))||0});
+  var res=await sb.from('exercices').upsert({year:Number(y), status:exStatus(y), open_caisse:Number(V("to_caisse"))||0, open_caisse_conakry:Number(V("to_caisse_con"))||0, open_banque:Number(V("to_banque"))||0});
   if(res.error){ toast("Erreur : "+res.error.message); return; }
   closeSheet(); toast("Solde d'ouverture enregistré ✓"); await refresh();
 }
@@ -3696,9 +3717,10 @@ function renderCash(){
     +'<div class="hero-lab"><span>Trésorerie totale</span><button class="hero-eye" data-togglebal="1" aria-label="Masquer le solde">'+(hideBal?IC.eyeoff:IC.eye)+'</button></div>'
     +'<div class="hero-val tnum"'+(bal.total<0?' style="color:#F2B8B0"':'')+'>'+money(bal.total)+'</div>'
     +'<div class="hero-rule"></div>'
-    +'<div class="hero-split"><div class="hero-cell"><div class="hk">Caisse (espèces)</div><div class="hv tnum">'+money(bal.caisse)+'</div></div>'
+    +'<div class="hero-split"><div class="hero-cell"><div class="hk">Caisse Guéckédou</div><div class="hv tnum">'+money(caisseGueckedou('all'))+'</div></div>'
+    +'<div class="hero-cell"><div class="hk">Caisse Conakry</div><div class="hv tnum">'+money(caisseConakry('all'))+'</div></div>'
     +'<div class="hero-cell"><div class="hk">Banque</div><div class="hv tnum">'+money(bal.banque)+'</div></div></div></div>';
-  if(isAdmin()) h+='<button class="btn btn-gold btn-block" data-cashxfer="1" style="margin:12px 0">⇄ Transfert caisse ↔ banque</button>';
+  if(isAdmin()) h+='<button class="btn btn-gold btn-block" data-cashxfer="1" style="margin:12px 0">⇄ Transfert / approvisionnement Conakry</button>';
   h+='<div class="hint" style="margin:-2px 0 8px;font-weight:700;color:var(--muted)">Période&nbsp;:</div>'+periodBar(cashPeriod,"cashper");
   var t=treasury(cashPeriod), pl=perLabel(cashPeriod).toLowerCase();
   // --- CAISSE (recouvrement) ---
@@ -3718,6 +3740,13 @@ function renderCash(){
     +cashLine("Achats de marchandises (banque)", -t.bkOutAch, "var(--crit)")
     +(t.bk2ck>0?cashLine("Retraits vers la caisse", -t.bk2ck, "var(--crit)"):'')
     +'<div class="info-row" style="border-top:1px solid var(--line);margin-top:6px;padding-top:8px"><span class="k" style="font-weight:800">Mouvement de banque ('+pl+')</span><b class="tnum" style="color:'+(t.banque>=0?'var(--good)':'var(--crit)')+'">'+money(t.banque)+'</b></div>'
+    +'</div>';
+  // --- RÉPARTITION DES CAISSES (Guéckédou / Conakry) ---
+  var cCon=caisseConakry('all'), cGue=caisseGueckedou('all');
+  h+='<div class="card"><div class="card-h"><h3>Répartition des caisses</h3></div>'
+    +cashLine("Caisse de Guéckédou (achats)", cGue, (cGue>=0?'var(--good)':'var(--crit)'))
+    +cashLine("Caisse de Conakry (régie d\'avance)", cCon, (cCon>=0?'var(--good)':'var(--crit)'))
+    +'<div class="hint" style="margin-top:6px;line-height:1.5">La caisse de Conakry est alimentée par les recouvrements encaissés à Conakry et par les approvisionnements depuis la banque ; elle règle les dépenses courantes de Conakry. Total espèces = Guéckédou + Conakry.</div>'
     +'</div>';
   // --- détail semaine par semaine ---
   var weeks=weeklyTreasury(cashPeriod);
@@ -3743,17 +3772,30 @@ function renderCash(){
   h+='<div class="hint" style="margin-top:12px;line-height:1.6">La « caisse » regroupe tout ce qui est réglé en espèces, la « banque » tout ce qui passe par un compte bancaire. Un transfert fait passer de l\'argent de l\'une à l\'autre, sans changer le total.</div>';
   return h;
 }
+var XFER_MAP={
+  c2b:{label:'Caisse Guéckédou → Banque', method:'caisse', caisse:'gueckedou'},
+  b2c:{label:'Banque → Caisse Guéckédou', method:'banque', caisse:'gueckedou'},
+  b2con:{label:'Banque → Caisse Conakry (approvisionnement)', method:'banque', caisse:'conakry'},
+  con2b:{label:'Caisse Conakry → Banque', method:'caisse', caisse:'conakry'}
+};
 function cashTransferForm(){
-  openSheet('<h3>Transfert caisse ↔ banque</h3>'
-    +'<div class="field"><label for="m_dir">Sens</label><select id="m_dir"><option value="c2b">Caisse → Banque (dépôt)</option><option value="b2c">Banque → Caisse (retrait)</option></select></div>'
+  openSheet('<h3>Transfert de trésorerie</h3>'
+    +'<div class="field"><label for="m_dir">Sens</label><select id="m_dir">'
+      +'<option value="c2b">Caisse Guéckédou → Banque (dépôt)</option>'
+      +'<option value="b2c">Banque → Caisse Guéckédou (retrait)</option>'
+      +'<option value="b2con">Banque → Caisse Conakry (approvisionnement)</option>'
+      +'<option value="con2b">Caisse Conakry → Banque (versement)</option>'
+    +'</select></div>'
     +fld("Montant (FG)","number","m_amount","","0")
     +'<div class="field-row">'+fld("Date","date","m_date",today(),"")+fld("Note","text","m_note","","(facultatif)")+'</div>'
+    +'<div class="hint" style="margin-top:-2px">« Approvisionnement » = mettre un fonds à disposition de la caisse de Conakry pour les dépenses courantes de la semaine (régie d\'avance).</div>'
     +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-savecashxfer="1">Enregistrer</button></div>');
 }
 async function saveCashTransfer(){
   var amt=Number(V("m_amount"))||0; if(amt<=0){ toast("Indiquez un montant."); return; }
-  var dir=V("m_dir")||'c2b';
-  var data={category:'mouvement_cb', label:(dir==='c2b'?'Caisse → Banque':'Banque → Caisse'), amount:amt, date:V("m_date")||today(), note:V("m_note")||null, method:(dir==='c2b'?'caisse':'banque')};
+  var m=XFER_MAP[V("m_dir")]||XFER_MAP.c2b;
+  var data={category:'mouvement_cb', label:m.label, amount:amt, date:V("m_date")||today(), note:V("m_note")||null, method:m.method};
+  if(m.caisse==='conakry') data.caisse='conakry';
   var r=await saveOp({type:'expense', table:'expenses', payload:data});
   finishEntry(r);
 }
@@ -4116,6 +4158,10 @@ function openSheet(html){
 function fld(l,t,id,v,ph){ return '<div class="field"><label for="'+id+'">'+l+'</label><input id="'+id+'" type="'+t+'" value="'+esc(v)+'" placeholder="'+esc(ph||"")+'"'+(t==="number"?' inputmode="numeric" min="0"':'')+'></div>'; }
 function area(l,id,v,ph){ return '<div class="field"><label for="'+id+'">'+l+'</label><textarea id="'+id+'" placeholder="'+esc(ph||"")+'">'+esc(v)+'</textarea></div>'; }
 function methodField(id,sel){ sel=sel||'caisse'; return '<div class="field"><label for="'+id+'">Règlement</label><select id="'+id+'"><option value="caisse"'+(sel==='caisse'?' selected':'')+'>Espèces (caisse)</option><option value="banque"'+(sel==='banque'?' selected':'')+'>Banque</option></select></div>'; }
+/* Sélecteur du LIEU de la caisse (espèces) : Guéckédou ou Conakry. */
+function caisseField(id,sel){ sel=(sel==='conakry')?'conakry':'gueckedou'; return '<div class="field" id="'+id+'_wrap"><label for="'+id+'">Caisse (lieu)</label><select id="'+id+'"><option value="gueckedou"'+(sel==='gueckedou'?' selected':'')+'>Caisse de Guéckédou</option><option value="conakry"'+(sel==='conakry'?' selected':'')+'>Caisse de Conakry</option></select></div>'; }
+/* Montre le lieu de caisse seulement quand le règlement est en espèces. */
+function wireCaisseToggle(methodId,caisseId){ var m=document.getElementById(methodId); function sync(){ var w=document.getElementById(caisseId+'_wrap'); if(w) w.style.display=((m&&m.value)==='banque')?'none':''; } if(m) m.addEventListener('change',sync); sync(); }
 function V(id){ var e=document.getElementById(id); return e?e.value.trim():""; }
 
 function catChecks(selIds){
@@ -4169,9 +4215,11 @@ function entryForm(type,clientId){
   if(type==="pay"){
     openSheet('<h3>Nouveau paiement</h3>'+fld("Montant (FG)","number","e_amount","","0")
       +methodField("e_method","caisse")
+      +caisseField("e_caisse","gueckedou")
       +'<div class="field"><label for="e_payprod">Produit concerné (facultatif)</label><select id="e_payprod">'+payProdOptions(clientId)+'</select></div>'
       +'<div class="field-row">'+fld("Date","date","e_date",t,"")+fld("Note","text","e_note","","(facultatif)")+'</div>'
       +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveentry="pay:'+clientId+'">Enregistrer</button></div>');
+    wireCaisseToggle("e_method","e_caisse");
     return;
   }
   var title = type==="deliv" ? "Nouvelle livraison" : "Marchandise à crédit";
@@ -4604,7 +4652,9 @@ async function saveEntry(type,clientId){
     finishEntry(rc);
   } else {
     var m=Number(V("e_amount"))||0; if(m<=0){ toast("Indiquez un montant."); return; }
-    finishEntry(await saveOp({type:'payment', table:'payments', payload:{client_id:clientId,amount:m,note:V("e_note"),date:d,product_id:V("e_payprod")||null,method:V("e_method")||'caisse'}}));
+    var payPayload={client_id:clientId,amount:m,note:V("e_note"),date:d,product_id:V("e_payprod")||null,method:V("e_method")||'caisse'};
+    if(payPayload.method==='caisse' && V("e_caisse")==='conakry') payPayload.caisse='conakry';
+    finishEntry(await saveOp({type:'payment', table:'payments', payload:payPayload}));
     notifyClientPush(clientId, "Paiement reçu", "Votre paiement de "+money(m)+" a été enregistré. Merci !");
   }
 }
