@@ -1200,7 +1200,7 @@ function renderHome(){
       +perfCell("Dépenses", money(depPer), "expenses", IC.receipt, "red", "var(--crit)")
       +perfCell("Résultat estimé", money(benefPer), "profit", MENU_IC.profit, (benefPer>=0?"gold":"red"), (benefPer>=0?"var(--good)":"var(--crit)"))
       +'</div>'
-      +dashCard("Marge après vente · "+pl.toLowerCase(), money(margePer), "var(--gold)", "marge", "ventes − coût des marchandises vendues · voir par produit", (margePer>=0?"var(--good)":"var(--crit)"))
+      +dashCard("Marge après vente · "+pl.toLowerCase(), money(margePer), "var(--gold)", "marge", "ventes − coût d'achat − dépenses rattachées · voir par produit", (margePer>=0?"var(--good)":"var(--crit)"))
       +'</div>';
     /* Bannière créances */
     h+='<button class="alert-cre" data-go="recouvrement"><span class="ac-ic">'+IC.coins+'</span>'
@@ -1777,15 +1777,23 @@ function prodCatLabel(id){ var c=(S.categories||[]).find(function(x){return x.id
 /* COGS d'une vente = poids vendu (content_qty) × coût moyen pondéré d'achat du produit. */
 function marginByPeriod(per){
   var SBP=stockByProduct(), by={}, total=0;
+  function ens(key,name){ if(!by[key]) by[key]={key:key, name:name, kg:0, rev:0, cogs:0, dep:0}; return by[key]; }
+  // Ventes -> regroupées par catégorie de marchandise (niveau de rattachement des dépenses)
   S.credits.forEach(function(x){
     if(rowEx(x)!==curEx()||!inPer(x.date,per)) return;
-    var rev=Number(x.amount)||0, kg=Number(x.content_qty)||0;
-    var avg=(SBP[x.product_id]||{}).avg||0, cogs=kg*avg;
-    var pid=x.product_id||'__nc';
-    if(!by[pid]) by[pid]={pid:x.product_id||null, name:(prodById(x.product_id)?prodById(x.product_id).name:(x.label||'Autre / divers')), kg:0, rev:0, cogs:0};
-    by[pid].kg+=kg; by[pid].rev+=rev; by[pid].cogs+=cogs; total+=(rev-cogs);
+    var p=prodById(x.product_id), cat=p?prodCat(p):null;
+    var key=cat?cat.id:(x.product_id||'__nc');
+    var name=cat?cat.name:(p?p.name:(x.label||'Autre / divers'));
+    var r=ens(key,name);
+    var rev=Number(x.amount)||0, kg=Number(x.content_qty)||0, avg=(SBP[x.product_id]||{}).avg||0;
+    r.rev+=rev; r.kg+=kg; r.cogs+=kg*avg;
   });
-  var rows=Object.keys(by).map(function(k){ var r=by[k]; r.marge=r.rev-r.cogs; r.pct=(r.rev>0?Math.round(r.marge/r.rev*100):0); return r; }).sort(function(a,b){return b.marge-a.marge;});
+  // Dépenses rattachées à une marchandise -> soustraites de la marge de cette marchandise
+  realExpenses().forEach(function(x){
+    if(!x.prod_category||rowEx(x)!==curEx()||!inPer(x.date,per)) return;
+    ens(x.prod_category, prodCatLabel(x.prod_category)||'Marchandise').dep+=Number(x.amount)||0;
+  });
+  var rows=Object.keys(by).map(function(k){ var r=by[k]; r.marge=r.rev-r.cogs-r.dep; r.pct=(r.rev>0?Math.round(r.marge/r.rev*100):0); total+=r.marge; return r; }).sort(function(a,b){return b.marge-a.marge;});
   return {total:total, rows:rows};
 }
 function margeTotal(per){ return marginByPeriod(per).total; }
@@ -1793,7 +1801,7 @@ function renderMarge(){
   var per=margePeriod, pl=perLabel(per);
   var mb=marginByPeriod(per);
   var h='<button class="add-link" data-go="home" style="margin:2px 0 12px">‹ Accueil</button>';
-  h+='<div class="view-title">Marge après vente</div><p class="view-sub">Ventes − coût d\'achat des marchandises réellement vendues (au coût moyen pondéré). Par produit, sur la période choisie.</p>';
+  h+='<div class="view-title">Marge après vente</div><p class="view-sub">Ventes − (coût d\'achat des marchandises vendues + dépenses rattachées à la marchandise). Par produit, sur la période choisie.</p>';
   h+=periodBar(per,"margeper");
   h+='<div class="d-head" style="margin-top:6px"><div class="t" style="color:var(--gold-soft)">Marge '+esc(pl.toLowerCase())+'</div>'
     +'<h2 style="font-size:27px;margin-top:4px;color:'+(mb.total>=0?'var(--good)':'var(--crit)')+'">'+money(mb.total)+'</h2>'
@@ -1803,10 +1811,10 @@ function renderMarge(){
   h+='<div class="card"><div class="items">';
   mb.rows.forEach(function(r){
     h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(r.name)+'</span><span class="amt tnum" style="color:'+(r.marge>=0?'var(--good)':'var(--crit)')+'">'+money(r.marge)+'</span></div>'
-      +'<div class="sub">'+(r.kg>0?(rnd(r.kg)+' kg vendus · '):'')+'ventes '+money(r.rev)+' · coût '+money(r.cogs)+' · marge '+r.pct+' %</div></div></div>';
+      +'<div class="sub">'+(r.kg>0?(rnd(r.kg)+' kg vendus · '):'')+'ventes '+money(r.rev)+' · coût '+money(r.cogs)+(r.dep>0?' · dépenses '+money(r.dep):'')+' · marge '+r.pct+' %</div></div></div>';
   });
   h+='</div></div>';
-  h+='<div class="hint" style="margin-top:12px;line-height:1.6">La marge ne tient pas compte des charges générales (loyer, salaires, électricité…) ni des dépenses rattachées aux marchandises ; c\'est le gain brut sur la revente. Le résultat net figure dans « Bénéfice ».</div>';
+  h+='<div class="hint" style="margin-top:12px;line-height:1.6">Marge = ventes − coût d\'achat des marchandises vendues − dépenses rattachées à cette marchandise (transport, emballage, walikè…). Elle ne retire pas les charges communes (loyer, salaires, électricité…) : le résultat net figure dans « Bénéfice ».</div>';
   return h;
 }
 
