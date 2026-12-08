@@ -928,6 +928,7 @@ function payMethod(x){ return (x&&x.method==='banque')?'banque':'caisse'; }
 function exRow(y){ return (S.exercices||[]).find(function(x){return Number(x.year)===Number(y||curEx());}); }
 function openCaisse(y){ var r=exRow(y); return r?(Number(r.open_caisse)||0):0; }
 function openCaisseConakry(y){ var r=exRow(y); return r?(Number(r.open_caisse_conakry)||0):0; }
+function openStock(y){ var r=exRow(y); return r?(Number(r.open_stock)||0):0; } /* valeur du stock au DÉBUT de l'exercice (reportée à la clôture de l'année précédente) */
 function openBanque(y){ var r=exRow(y); return r?(Number(r.open_banque)||0):0; }
 function treasury(per){
   function inp(d){ return (per==='all'||!per)?true:inPer(d,per); }
@@ -1051,7 +1052,7 @@ async function loadAll(){
 
 /* ===== RENDER ===== */
 function render(){
-  var activeTab = (["menu","catalog","stock","expenses","profit","backup","rewards","activity","security","prodreport","cash","exercice","analyse","opening","suppliers","owner","export","assets","recouvrement","restock","loans","documents","marge"].indexOf(view)>=0)?"menu":view;
+  var activeTab = (["menu","catalog","stock","expenses","profit","backup","rewards","activity","security","prodreport","cash","exercice","analyse","opening","suppliers","owner","export","assets","recouvrement","restock","loans","documents","marge","forecast"].indexOf(view)>=0)?"menu":view;
   document.querySelectorAll(".tab").forEach(function(b){ b.classList.toggle("on", b.dataset.tab===activeTab && !currentId); });
   var root=document.getElementById("root");
   document.body.classList.toggle("role-assistant", !isAdmin());
@@ -1059,7 +1060,7 @@ function render(){
   var ha=document.getElementById("headAv"); if(ha) ha.textContent=ME?initials(ME.full_name):"";
   if(currentId){ root.innerHTML=renderClient(currentId); return; }
   root.innerHTML = view==="home"?renderHome() : view==="clients"?renderClients() : view==="orders"?renderOrders()
-    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="marge"?renderMarge() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : view==="actionnaires"?renderActionnaires() : renderCatalog();
+    : view==="menu"?renderMenu() : view==="stock"?renderStock() : view==="expenses"?renderExpenses() : view==="profit"?renderProfit() : view==="marge"?renderMarge() : view==="forecast"?renderForecast() : view==="cash"?renderCash() : view==="exercice"?renderExercice() : view==="backup"?renderBackup() : view==="rewards"?renderRewards() : view==="activity"?renderActivity() : view==="notifs"?renderNotifs() : view==="security"?renderSecurity() : view==="prodreport"?renderProductReport() : view==="analyse"?renderAnalyse() : view==="opening"?renderOpening() : view==="suppliers"?renderSuppliers() : view==="owner"?renderOwner() : view==="export"?renderAccountingExport() : view==="assets"?renderAssets() : view==="recouvrement"?renderRecouvrement() : view==="restock"?renderRestock() : view==="loans"?renderLoans() : view==="documents"?renderDocuments() : view==="actionnaires"?renderActionnaires() : renderCatalog();
 }
 function renderMenu(){
   var admin=isAdmin();
@@ -1083,7 +1084,8 @@ function renderMenu(){
   if(admin) h+=mc("cash","Caisse & Banque","Espèces, banque et transferts","gold");
   h+=mc("expenses","Dépenses","Salaires, loyer, électricité…","red");
   h+=mc("profit","Bénéfice","Ventes − achats − dépenses","green");
-  h+=mc("marge","Marge par produit","Ventes − coût des marchandises vendues","green");
+  h+=mc("marge","Marge par produit","Ventes − coût, rentabilité dans le temps & rotation","green");
+  if(admin) h+=mc("forecast","Prévision de trésorerie","Projection des 8 prochaines semaines","gold");
   if(admin) h+=mc("recouvrement","Recouvrement","Clients à relancer par ancienneté","gold");
   if(admin) h+=mc("suppliers","Dettes fournisseurs","Ce que vous devez aux fournisseurs","red");
   if(admin) h+=mc("owner","Apports & retraits","Argent que vous mettez ou retirez","gold");
@@ -1376,7 +1378,8 @@ function renderClient(id){
   var c=S.clients.find(function(x){return x.id===id;});
   if(!c){ currentId=null; return renderClients(); }
   var t=totals(id);
-  var deliv=by(S.deliveries,id), cred=by(S.credits,id), pay=by(S.payments,id), ord=by(S.orders,id);
+  /* Historique limité à l'exercice affiché : 2026 (année test) n'apparaît plus dans 2027, etc. */
+  var deliv=exOf(by(S.deliveries,id)), cred=exOf(by(S.credits,id)), pay=exOf(by(S.payments,id)), ord=by(S.orders,id);
   var h='<button class="add-link" data-back="1" style="margin:2px 0 12px">‹ Clients</button>';
   h+='<div class="d-head"><div class="av" style="'+avStyle(c.full_name)+'">'+esc(initials(c.full_name))+'</div><h2>'+esc(c.full_name||"Sans nom")+'</h2>'
     +'<div class="t">'+esc([c.phone,c.city].filter(Boolean).join(" · ")||"Client")+'</div>'
@@ -1783,9 +1786,9 @@ async function saveTriage(){
 }
 
 /* ===== DÉPENSES ===== */
-function catLabel(c){ var m={salaire:"Salaire",transport:"Transport",emballage:"Emballage / Embarquement",electricite:"Électricité",loyer:"Loyer",communication:"Communication",walike:"Walikè",gardiennage:"Gardiennage",impot:"Impôt / Taxe",recompense_client:"Récompenses aux clients",assurance:"Assurance",cadeau_equipe:"Cadeaux à l'équipe",autre:"Autre",paiement_fournisseur:"Paiement fournisseur",apport:"Apport du propriétaire",retrait:"Retrait du propriétaire"}; return m[c]||c||"Autre"; }
+function catLabel(c){ var m={salaire:"Salaire",transport:"Transport",emballage:"Emballage / Embarquement",electricite:"Électricité",loyer:"Loyer",communication:"Communication",walike:"Walikè",gardiennage:"Gardiennage",impot:"Impôt / Taxe",frais_bancaire:"Frais bancaires",recompense_client:"Récompenses aux clients",assurance:"Assurance",cadeau_equipe:"Cadeaux à l'équipe",autre:"Autre",paiement_fournisseur:"Paiement fournisseur",apport:"Apport du propriétaire",retrait:"Retrait du propriétaire"}; return m[c]||c||"Autre"; }
 /* Dépenses « communes » (charges générales) : pas de rattachement à une marchandise. */
-var EXP_COMMON={loyer:1,electricite:1,communication:1,gardiennage:1,assurance:1,salaire:1,impot:1};
+var EXP_COMMON={loyer:1,electricite:1,communication:1,gardiennage:1,assurance:1,salaire:1,impot:1,frais_bancaire:1};
 function expIsCommon(c){ return !!EXP_COMMON[c]; }
 /* Options de catégorie de marchandises (interfaces/produits) pour rattacher une dépense. */
 function prodCatOptions(sel){ return '<option value="">— Commune (toutes marchandises) —</option>'+(S.categories||[]).map(function(c){ return '<option value="'+c.id+'"'+((sel===c.id)?' selected':'')+'>'+esc(c.name)+'</option>'; }).join(''); }
@@ -1824,14 +1827,61 @@ function renderMarge(){
     +'<h2 style="font-size:27px;margin-top:4px;color:'+(mb.total>=0?'var(--good)':'var(--crit)')+'">'+money(mb.total)+'</h2>'
     +'<div class="t" style="margin-top:6px">Ventes − coût des marchandises vendues</div></div>';
   h+='<div class="section-h"><h2>Par produit vendu</h2></div>';
-  if(!mb.rows.length){ h+='<div class="item-empty">Aucune vente sur cette période.</div>'; return h; }
-  h+='<div class="card"><div class="items">';
-  mb.rows.forEach(function(r){
-    h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(r.name)+'</span><span class="amt tnum" style="color:'+(r.marge>=0?'var(--good)':'var(--crit)')+'">'+money(r.marge)+'</span></div>'
-      +'<div class="sub">'+(r.kg>0?(rnd(r.kg)+' kg vendus · '):'')+'ventes '+money(r.rev)+' · coût '+money(r.cogs)+(r.dep>0?' · dépenses '+money(r.dep):'')+' · marge '+r.pct+' %</div></div></div>';
+  if(!mb.rows.length){ h+='<div class="item-empty">Aucune vente sur cette période.</div>'; }
+  else {
+    h+='<div class="card"><div class="items">';
+    mb.rows.forEach(function(r){
+      h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(r.name)+'</span><span class="amt tnum" style="color:'+(r.marge>=0?'var(--good)':'var(--crit)')+'">'+money(r.marge)+'</span></div>'
+        +'<div class="sub">'+(r.kg>0?(rnd(r.kg)+' kg vendus · '):'')+'ventes '+money(r.rev)+' · coût '+money(r.cogs)+(r.dep>0?' · dépenses '+money(r.dep):'')+' · marge '+r.pct+' %</div></div></div>';
+    });
+    h+='</div></div>';
+  }
+  h+=margeTrendSection();
+  h+=margeRotationSection();
+  h+='<div class="hint" style="margin-top:12px;line-height:1.6">Marge = ventes − coût d\'achat des marchandises vendues − dépenses rattachées à cette marchandise (transport, emballage, walikè…). Elle ne retire pas les charges communes (loyer, salaires, électricité…) : le résultat net figure dans « Bénéfice ».</div>';
+  return h;
+}
+/* Marge totale d'un mois (clé YYYY-MM) pour l'exercice affiché. */
+function marginForMonthKey(key){
+  var SBP=stockByProduct(), total=0;
+  S.credits.forEach(function(x){ if(rowEx(x)!==curEx()||String(x.date||'').slice(0,7)!==key) return;
+    var rev=Number(x.amount)||0, kg=Number(x.content_qty)||0, avg=(SBP[x.product_id]||{}).avg||0; total+=rev-kg*avg; });
+  realExpenses().forEach(function(x){ if(!x.prod_category||rowEx(x)!==curEx()||String(x.date||'').slice(0,7)!==key) return; total-=Number(x.amount)||0; });
+  return total;
+}
+/* Évolution mensuelle de la marge (rentabilité dans le temps) — mois réellement présents dans l'exercice. */
+function margeTrendSection(){
+  var set={}; S.credits.forEach(function(x){ if(rowEx(x)===curEx() && x.date){ set[String(x.date).slice(0,7)]=1; } });
+  var months=Object.keys(set).sort().slice(-6);
+  if(!months.length) return '';
+  var vals=months.map(marginForMonthKey);
+  var maxAbs=Math.max.apply(null, vals.map(function(v){return Math.abs(v);}).concat([1]));
+  var h='<div class="section-h"><h2>Rentabilité dans le temps</h2></div><div class="card"><div class="items">';
+  months.forEach(function(k,i){ var v=vals[i], w=Math.round(Math.abs(v)/maxAbs*100);
+    h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(monthLabel(k))+'</span><span class="amt tnum" style="color:'+(v>=0?'var(--good)':'var(--crit)')+'">'+money(v)+'</span></div>'
+      +'<div style="height:7px;border-radius:5px;background:var(--line);margin-top:6px;overflow:hidden"><div style="height:100%;width:'+w+'%;background:'+(v>=0?'var(--green)':'var(--crit)')+'"></div></div></div></div>';
   });
   h+='</div></div>';
-  h+='<div class="hint" style="margin-top:12px;line-height:1.6">Marge = ventes − coût d\'achat des marchandises vendues − dépenses rattachées à cette marchandise (transport, emballage, walikè…). Elle ne retire pas les charges communes (loyer, salaires, électricité…) : le résultat net figure dans « Bénéfice ».</div>';
+  return h;
+}
+/* Rotation du stock : jours de stock restants par produit (au rythme des 30 derniers jours). */
+function margeRotationSection(){
+  var m=stockByProduct();
+  var rows=S.products.filter(function(p){return p.active!==false;}).map(function(p){
+    var r=m[p.id]||{}, kg=(r.ckyNet||0)+(r.routeNet||0), v=salesVelocity(p.id,30);
+    return {name:p.name, kg:kg, v:v, days:(v>0?kg/v:Infinity)};
+  }).filter(function(x){ return x.kg>0; });
+  if(!rows.length) return '';
+  rows.sort(function(a,b){ return (b.days===Infinity?1e9:b.days)-(a.days===Infinity?1e9:a.days); }); // les plus lents en haut
+  var h='<div class="section-h"><h2>Rotation du stock</h2></div><div class="card"><div class="items">';
+  rows.forEach(function(x){ var col,lab;
+    if(!isFinite(x.days)){ col='var(--crit)'; lab='dort (aucune vente sur 30 j)'; }
+    else if(x.days>60){ col='var(--warn)'; lab=Math.round(x.days)+' j de stock — rotation lente'; }
+    else { col='var(--good)'; lab=Math.round(x.days)+' j de stock'; }
+    h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(x.name)+'</span><span class="amt tnum" style="color:'+col+'">'+rnd(x.kg)+' kg</span></div>'
+      +'<div class="sub" style="color:'+col+'">'+lab+(x.v>0?' · '+rnd(x.v)+' kg/jour vendus':'')+'</div></div></div>';
+  });
+  h+='</div></div><div class="hint" style="margin-top:8px;line-height:1.5">« Jours de stock » = combien de temps le stock actuel tiendra au rythme des ventes récentes. Un produit qui « dort » immobilise de l\'argent sans tourner.</div>';
   return h;
 }
 
@@ -1986,7 +2036,7 @@ function renderExpenses(){
 }
 function expenseForm(pre){
   pre=pre||{};
-  var cats=[["salaire","Salaire"],["transport","Transport"],["emballage","Emballage / Embarquement"],["electricite","Électricité"],["loyer","Loyer"],["communication","Communication"],["walike","Walikè"],["gardiennage","Gardiennage"],["impot","Impôt / Taxe"],["recompense_client","Récompenses aux clients"],["assurance","Assurance"],["cadeau_equipe","Cadeaux à l'équipe"],["autre","Autre"]];
+  var cats=[["salaire","Salaire"],["transport","Transport"],["emballage","Emballage / Embarquement"],["electricite","Électricité"],["loyer","Loyer"],["communication","Communication"],["walike","Walikè"],["gardiennage","Gardiennage"],["impot","Impôt / Taxe"],["frais_bancaire","Frais bancaires"],["recompense_client","Récompenses aux clients"],["assurance","Assurance"],["cadeau_equipe","Cadeaux à l'équipe"],["autre","Autre"]];
   var opts=cats.map(function(c){return '<option value="'+c[0]+'">'+c[1]+'</option>';}).join('');
   openSheet('<h3>Nouvelle dépense</h3>'
     +'<div class="field"><label for="x_cat">Catégorie</label><select id="x_cat">'+opts+'</select></div>'
@@ -2721,7 +2771,45 @@ function exerciceSwitcher(){
     +'<p class="view-sub" style="margin:0 0 10px">Basculez entre les années. Un exercice clôturé reste consultable en lecture seule ; les nouvelles opérations vont toujours dans l\'exercice ouvert affiché.</p>'
     +'<div class="clist">'+rows+'</div>'
     +(isAdmin()?'<button class="btn btn-ghost btn-block" data-toopen="1" style="margin-top:10px">Solde d\'ouverture de trésorerie — exercice '+cur+'</button>':'')
-    +(isAdmin()?'<button class="btn btn-gold btn-block" data-exnew="1" style="margin-top:8px">+ Démarrer l\'exercice '+nextY+'</button>':''));
+    +(isAdmin()?'<button class="btn btn-gold btn-block" data-exnew="1" style="margin-top:8px">+ Démarrer l\'exercice '+nextY+'</button>':'')
+    +((isAdmin()&&ys.some(function(y){return y<EX_ACTIONNAIRES;}))?'<button class="btn btn-ghost btn-block" data-rangertest="1" style="margin-top:8px">🧹 Ranger les opérations datées de '+(EX_ACTIONNAIRES-1)+' dans l\'année test</button>':''));
+}
+/* Classe dans l'exercice test (2026) toutes les opérations DATÉES de 2026 qui auraient été
+   étiquetées sur une année réelle (ex. saisies pendant que l'app était sur 2027).
+   Les apports/retraits du propriétaire sont PRÉSERVÉS (souvent l'ouverture réelle de 2027). */
+function _yr4(d){ return Number(String(d||'').slice(0,4))||0; }
+function rangerAnneeTest(){
+  if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
+  if(needsOnline()) return;
+  var TY=EX_ACTIONNAIRES-1;
+  function pick(arr,df,skipCat){ return (arr||[]).filter(function(x){
+    if(String(x.id||'').indexOf('loc_')===0) return false;
+    var d=df?x[df]:x.date;
+    return _yr4(d)===TY && Number(x.exercice)!==TY && !(skipCat && skipCat[x.category]);
+  }).map(function(x){return x.id;}); }
+  var sel={
+    credits:      pick(S.credits),
+    payments:     pick(S.payments),
+    deliveries:   pick(S.deliveries),
+    stock_entries:pick(S.stock),
+    assets:       pick(S.assets),
+    loans:        pick(S.loans,'start_date'),
+    expenses:     pick(S.expenses,null,{apport:1,retrait:1})
+  };
+  var total=Object.keys(sel).reduce(function(a,k){return a+sel[k].length;},0);
+  if(!total){ toast("Aucune opération datée de "+TY+" à ranger."); return; }
+  openSheet('<h3>Ranger les opérations de '+TY+' ?</h3>'
+    +'<p style="color:var(--muted);font-size:14px;margin:0 0 10px"><b>'+total+'</b> opération(s) datée(s) de '+TY+' seront classées dans l\'exercice test '+TY+' (elles n\'apparaîtront plus dans '+EX_ACTIONNAIRES+' et au-delà).</p>'
+    +'<div class="hint" style="margin:0 0 12px;line-height:1.5">Les <b>apports et retraits du propriétaire</b> datés de '+TY+' sont <b>préservés</b> (ils correspondent souvent à l\'ouverture réelle de '+EX_ACTIONNAIRES+'). Si une opération réelle de '+EX_ACTIONNAIRES+' porte par erreur une date de '+TY+', corrigez sa date avant.</div>'
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" id="confRanger">Ranger dans '+TY+'</button></div>');
+  document.getElementById("confRanger").addEventListener("click",async function(){
+    closeSheet(); toast("Rangement en cours…");
+    var jobs=[];
+    Object.keys(sel).forEach(function(tbl){ if(sel[tbl].length) jobs.push(sb.from(tbl).update({exercice:TY}).in('id', sel[tbl])); });
+    var res=await Promise.all(jobs); var bad=res.find(function(x){return x&&x.error;});
+    if(bad){ toast("Erreur : "+bad.error.message); return; }
+    toast(total+" opération(s) rangée(s) dans "+TY+" ✓"); await refresh();
+  });
 }
 function treasuryOpeningForm(){
   var y=curEx(), r=exRow(y)||{};
@@ -3708,6 +3796,40 @@ function weeklyTreasury(per){
   cashMoves().forEach(function(x){ if(!inp(x.date))return; var a=Number(x.amount)||0; var e=ens(x.date); if(payMethod(x)==='caisse'){ e.ckOut+=a; e.bkIn+=a; } else { e.bkOut+=a; e.ckIn+=a; } });
   return Object.keys(wk).map(function(k){return wk[k];}).sort(function(a,b){return b.w.localeCompare(a.w);});
 }
+/* ===== PRÉVISION DE TRÉSORERIE ===== */
+function forecastData(weeks){
+  weeks=weeks||8;
+  var start=treasury('all').total, tod=today();
+  var since=new Date(tod+'T00:00:00'); since.setDate(since.getDate()-56); var cut=since.toISOString().slice(0,10);
+  function win(d){ d=String(d||''); return d>=cut && d<=tod; }
+  var inSum=0,outSum=0;
+  S.payments.forEach(function(x){ if(rowEx(x)===curEx()&&win(x.date)) inSum+=Number(x.amount)||0; });
+  realExpenses().forEach(function(x){ if(rowEx(x)===curEx()&&win(x.date)) outSum+=Number(x.amount)||0; });
+  S.stock.forEach(function(x){ if(x.kind==='entree'&&!isOpening(x)&&x.paid!==false&&rowEx(x)===curEx()&&win(x.date)) outSum+=Number(x.amount)||0; });
+  S.expenses.forEach(function(x){ if(isSupplierPay(x)&&rowEx(x)===curEx()&&win(x.date)) outSum+=Number(x.amount)||0; });
+  var avgIn=Math.round(inSum/8), avgOut=Math.round(outSum/8);
+  var loanDue={};
+  (S.loans||[]).forEach(function(l){ var paid=(S.loanPayments||[]).filter(function(p){return p.loan_id===l.id;}).length; var sch=loanSchedule(l);
+    for(var i=paid;i<sch.length;i++){ var dd=sch[i].date; if(dd>tod){ var wk=_weekStart(dd); loanDue[wk]=(loanDue[wk]||0)+Math.round((sch[i].interest||0)+(sch[i].capital||0)); } } });
+  var rows=[], bal=start, low=start, lowWk=null, w0=_weekStart(tod);
+  for(var k=1;k<=weeks;k++){ var wd=new Date(w0+'T00:00:00'); wd.setDate(wd.getDate()+7*k); var wkey=wd.toISOString().slice(0,10);
+    var due=loanDue[wkey]||0, net=avgIn-avgOut-due; bal+=net; rows.push({week:wkey,inc:avgIn,out:avgOut,loan:due,bal:bal}); if(bal<low){low=bal;lowWk=wkey;} }
+  return {start:start, avgIn:avgIn, avgOut:avgOut, rows:rows, low:low, lowWk:lowWk};
+}
+function renderForecast(){
+  var f=forecastData(8);
+  var h='<button class="add-link" data-go="menu" style="margin:2px 0 12px">‹ Gestion</button>';
+  h+='<div class="view-title">Prévision de trésorerie</div><p class="view-sub">Projection des 8 prochaines semaines, au rythme moyen des 8 dernières (encaissements et dépenses), avec les échéances d\'emprunt connues.</p>';
+  h+='<div class="d-head" style="margin-top:6px"><div class="t" style="color:var(--gold-soft)">Trésorerie aujourd\'hui</div><h2 style="font-size:27px;margin-top:4px">'+money(f.start)+'</h2>'
+    +'<div class="t" style="margin-top:6px">Entrées moy. '+money(f.avgIn)+'/sem · Sorties moy. '+money(f.avgOut)+'/sem</div></div>';
+  if(f.low<0) h+='<div class="banner" style="margin-top:10px">⚠ Trésorerie projetée négative ('+money(f.low)+') vers le '+fmtDate(f.lowWk)+'. Prévoyez un approvisionnement ou décalez des dépenses/achats.</div>';
+  h+='<div class="card"><div class="items">';
+  f.rows.forEach(function(r){ h+='<div class="item"><div class="body"><div class="top"><span class="lab">Semaine du '+fmtDate(r.week)+'</span><span class="amt tnum" style="color:'+(r.bal>=0?'var(--good)':'var(--crit)')+'">'+money(r.bal)+'</span></div>'
+    +'<div class="sub">+'+money(r.inc)+' − '+money(r.out)+(r.loan>0?' <span style="color:var(--crit)">− échéance emprunt '+money(r.loan)+'</span>':'')+'</div></div></div>'; });
+  h+='</div></div>';
+  h+='<div class="hint" style="margin-top:10px;line-height:1.6">Estimation indicative : les entrées et sorties hebdomadaires sont la moyenne des 8 dernières semaines ; les échéances d\'emprunt sont exactes. Servez-vous du point bas projeté pour décider des achats et de l\'approvisionnement de Conakry.</div>';
+  return h;
+}
 function cashLine(lab,val,color){ return '<div class="info-row"><span class="k">'+esc(lab)+'</span><b class="tnum"'+(color?' style="color:'+color+'"':'')+'>'+money(val)+'</b></div>'; }
 function renderCash(){
   var h='<button class="add-link" data-go="menu" style="margin:2px 0 12px">‹ Gestion</button>';
@@ -3940,7 +4062,16 @@ function exerciceData(y){
   var exps=realExpenses().filter(function(x){return rowEx(x)===y;});
   var depenses=exps.reduce(function(a,x){return a+(Number(x.amount)||0);},0);
   var byCat={}; exps.forEach(function(x){ var k=x.category||'autre'; byCat[k]=(byCat[k]||0)+(Number(x.amount)||0); });
-  return {ventes:ventes, encaisse:encaisse, achats:achats, depenses:depenses, benef:ventes-achats-depenses, byCat:byCat};
+  /* Stock : variation prise en compte pour un résultat juste (coût des marchandises vendues).
+     Stock initial = reporté à la clôture de l'année précédente ; stock final = stock actuel si
+     l'exercice est en cours, sinon le stock d'ouverture de l'année suivante (figé à sa clôture). */
+  var stockInitial=openStock(y);
+  var stockFinal = exClosed(y) ? openStock(y+1) : (stockLevels().total||0);
+  var coutVendu = stockInitial + achats - stockFinal; /* COGS */
+  var benef = ventes - coutVendu - depenses;          /* résultat net (hors amort/intérêts, comme avant) */
+  return {ventes:ventes, encaisse:encaisse, achats:achats, depenses:depenses,
+          stockInitial:stockInitial, stockFinal:stockFinal, coutVendu:coutVendu,
+          benef:benef, byCat:byCat};
 }
 function renderExercice(){
   var h='<button class="add-link" data-go="menu" style="margin:2px 0 12px">‹ Gestion</button>';
@@ -3950,10 +4081,11 @@ function renderExercice(){
   var e=exerciceData(exYear), lv=stockLevels();
   h+='<div class="d-head" style="margin-top:6px"><div class="t" style="color:var(--gold-soft)">Bénéfice '+esc(exYear)+'</div>'
     +'<h2 style="font-size:27px;margin-top:4px;color:'+(e.benef>=0?'var(--good)':'var(--crit)')+'">'+money(e.benef)+'</h2>'
-    +'<div class="t" style="margin-top:6px">Ventes − Achats de marchandises − Dépenses</div></div>';
+    +'<div class="t" style="margin-top:6px">Ventes − Coût des marchandises vendues − Dépenses</div></div>';
   h+='<div class="card"><div class="items">'
     +pline("Ventes (chiffre d'affaires)", e.ventes, "var(--good)")
-    +pline("Achats de marchandises", -e.achats, "var(--crit)")
+    +pline("Coût des marchandises vendues", -e.coutVendu, "var(--crit)")
+    +'<div class="item"><div class="body"><div class="sub" style="color:var(--muted)">Stock initial '+money(e.stockInitial)+' + achats '+money(e.achats)+' − stock final '+money(e.stockFinal)+(exClosed(Number(exYear))?'':' (stock actuel)')+'</div></div></div>'
     +pline("Dépenses de fonctionnement", -e.depenses, "var(--crit)")
     +'<div class="item"><div class="body"><div class="top"><span class="lab" style="font-weight:800">Bénéfice de l\'exercice</span><span class="amt tnum" style="color:'+(e.benef>=0?'var(--good)':'var(--crit)')+'">'+money(e.benef)+'</span></div></div></div>'
     +'</div></div>';
@@ -4069,12 +4201,15 @@ async function cloturerExercice(y){
   if(!isAdmin()){ toast("Réservé au gérant principal."); return; }
   if(needsOnline()) return;
   var nextY=String(Number(y)+1);
+  var isTest=Number(y)<EX_ACTIONNAIRES; /* 2026 et avant = année test : aucune donnée ne passe à l'année suivante */
   var e=exerciceData(y);
   openSheet('<h3>Clôturer l\'exercice '+esc(y)+' ?</h3>'
     +'<p style="color:var(--muted);font-size:14px;margin:0 0 10px">Cette opération :</p>'
     +'<ul style="color:var(--muted);font-size:14px;margin:0 0 12px;padding-left:18px;line-height:1.7">'
     +'<li>enregistre une <b>sauvegarde complète</b> ;</li>'
-    +'<li>reporte le <b>solde dû</b> de chaque client en <b>dette antérieure '+esc(nextY)+'</b> ;</li>'
+    +(isTest
+        ? '<li><b>n\'effectue aucun report</b> vers '+esc(nextY)+' : '+esc(y)+' est une <b>année test</b>, totalement isolée ;</li>'
+        : '<li>reporte le <b>solde dû</b> de chaque client en <b>dette antérieure '+esc(nextY)+'</b> ;</li>')
     +'<li><b>archive</b> l\'exercice '+esc(y)+' : les ventes et paiements sont conservés et restent consultables en lecture seule ;</li>'
     +'<li>ouvre (ou garde ouvert) l\'exercice '+esc(nextY)+' pour la suite.</li></ul>'
     +'<div class="hint" style="margin:0 0 12px;line-height:1.6;color:var(--crit)">Action irréversible. Assurez-vous d\'avoir téléchargé le rapport et l\'export de l\'exercice '+esc(y)+'.</div>'
@@ -4088,22 +4223,26 @@ async function cloturerExercice(y){
     var snap={clients:S.clients,products:S.products,orders:S.orders,deliveries:S.deliveries,credits:S.credits,payments:S.payments,categories:S.categories,stock:S.stock,expenses:S.expenses,rules:S.rules,redemptions:S.redemptions,at:new Date().toISOString(),exercice:y};
     var bk=await sb.from('backups').insert({data:snap, note:'Clôture exercice '+y});
     if(bk.error){ toast("Clôture annulée : la sauvegarde a échoué ("+bk.error.message+")."); return; }
-    // 2) reporter le solde dû de chaque client en OUVERTURE de l'exercice suivant (sans rien effacer)
-    var ups=S.clients.map(function(c){
-      var op=clientOpening(c,yN);
-      var salesY=sum((S.credits||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
-      var payY=sum((S.payments||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
-      var du=Math.max(0, op+salesY-payY);
-      var o=Object.assign({}, c.openings||{}); o[String(nY)]=du;
-      return sb.from('profiles').update({openings:o}).eq('id',c.id);
-    });
-    var ru=await Promise.all(ups); var badU=ru.find(function(x){return x.error;});
-    if(badU){ toast("Erreur (report soldes) : "+badU.error.message); return; }
+    // 2) reporter le solde dû de chaque client en OUVERTURE de l'exercice suivant — SAUF année test (aucun transfert)
+    if(!isTest){
+      var ups=S.clients.map(function(c){
+        var op=clientOpening(c,yN);
+        var salesY=sum((S.credits||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
+        var payY=sum((S.payments||[]).filter(function(x){return x.client_id===c.id&&rowEx(x)===yN;}),'amount');
+        var du=Math.max(0, op+salesY-payY);
+        var o=Object.assign({}, c.openings||{}); o[String(nY)]=du;
+        return sb.from('profiles').update({openings:o}).eq('id',c.id);
+      });
+      var ru=await Promise.all(ups); var badU=ru.find(function(x){return x.error;});
+      if(badU){ toast("Erreur (report soldes) : "+badU.error.message); return; }
+    }
     // 3) archiver l'exercice (statut clôturé) et ouvrir le suivant — AUCUNE suppression
     var ex1=await sb.from('exercices').upsert({year:yN, status:'cloture', closed_at:new Date().toISOString()});
     if(ex1.error){ toast("Erreur (statut exercice) : "+ex1.error.message); return; }
-    await sb.from('exercices').upsert({year:nY, status:'ouvert'});
-    exYear=String(nY); toast("Exercice "+y+" clôturé et archivé ✓ — soldes reportés en "+nextY); await refresh();
+    // report du STOCK restant en ouverture de l'année suivante (années réelles uniquement)
+    var stockReporte = isTest ? 0 : Math.round((stockLevels().total)||0);
+    await sb.from('exercices').upsert({year:nY, status:'ouvert', open_stock:stockReporte});
+    exYear=String(nY); toast("Exercice "+y+" clôturé ✓"+(isTest?" (année test — aucun report)":" — soldes"+(stockReporte>0?" et stock ("+money(stockReporte)+")":"")+" reportés en "+nextY)); await refresh();
   });
 }
 
@@ -4404,7 +4543,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-margeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-margeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-rangertest],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4452,6 +4591,7 @@ document.addEventListener("click",function(e){
   else if(d.exswitch!==undefined){ exerciceSwitcher(); }
   else if(d.exset!==undefined){ setExercice(d.exset); }
   else if(d.exnew!==undefined){ nouvelExercice(); }
+  else if(d.rangertest!==undefined){ rangerAnneeTest(); }
   else if(d.toopen!==undefined){ treasuryOpeningForm(); }
   else if(d.tosave!==undefined){ saveTreasuryOpening(d.tosave); }
   else if(d.rhexport!==undefined){ exportRapportHebdo(); }
