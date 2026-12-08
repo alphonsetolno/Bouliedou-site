@@ -2029,7 +2029,7 @@ function renderExpenses(){
   h+='<div class="card"><div class="items">'; exps.forEach(function(x){
     var pm=Math.max(1,Math.round(Number(x.prepaid_months)||1));
     h+='<div class="item"><div class="body"><div class="top"><span class="lab">'+esc(x.label||catLabel(x.category))+(x._pending?' <span class="pill pending">⏳ en attente</span>':'')+'</span><span class="amt tnum" style="color:var(--crit)">'+money(x.amount)+'</span></div>'
-      +'<div class="sub">'+esc(catLabel(x.category))+(x.prod_category?' · <span style="color:var(--green)">'+esc(prodCatLabel(x.prod_category))+'</span>':'')+' · '+fmtDate(x.date)+(pm>1?' · <span style="color:var(--gold)">payé d\'avance, étalé sur '+pm+' mois'+(x.prepaid_start?(' dès '+esc(monthLabel(x.prepaid_start))):'')+'</span>':'')+'</div></div>'
+      +'<div class="sub">'+esc(catLabel(x.category))+(x.prod_category?' · <span style="color:var(--green)">'+esc(prodCatLabel(x.prod_category))+'</span>':'')+' · '+fmtDate(x.date)+(pm>1?' · <span style="color:var(--gold)">payé d\'avance, étalé sur '+pm+' mois'+(x.prepaid_start?(' dès '+esc(monthLabel(x.prepaid_start))):'')+'</span>':'')+((x.category==='frais_bancaire'&&x.prepaid_start)?' · <span style="color:var(--gold)">imputé à '+esc(monthLabel(x.prepaid_start))+'</span>':'')+'</div></div>'
       +(x._pending?'':attachBtns('expense',x.id)+'<button class="del" data-repeatexp="'+x.id+'" title="Répéter cette dépense" style="color:var(--green)">↻</button><button class="del" data-del="expenses:'+x.id+'" aria-label="Supprimer">×</button>')+'</div>';
   }); h+='</div></div>';
   return h;
@@ -2045,6 +2045,7 @@ function expenseForm(pre){
     +'<div class="field-row">'+fld("Montant (FG)","number","x_amount","","0")+fld("Date","date","x_date",today(),"")+'</div>'
     +methodField("x_method","caisse")
     +caisseField("x_caisse",pre.caisse)
+    +'<div class="field" id="x_fb_month_wrap" style="display:none"><label for="x_fb_month">Mois concerné (imputation)</label><input id="x_fb_month" type="month" value="'+today().slice(0,7)+'"><div class="hint" style="margin-top:4px">Les frais bancaires sont réglés depuis le compte bancaire et rattachés au mois choisi (charge mensuelle).</div></div>'
     +'<div class="field-row">'
       +'<div class="field"><label for="x_prepaid">Payé d\'avance — mois couverts</label><input id="x_prepaid" type="number" inputmode="numeric" min="1" value="1"></div>'
       +'<div class="field"><label for="x_prepaid_start">Début de la couverture</label><input id="x_prepaid_start" type="month" value="'+today().slice(0,7)+'"></div>'
@@ -2060,8 +2061,17 @@ function expenseForm(pre){
   expCatSync();
   wireCaisseToggle("x_method","x_caisse");
 }
-/* Affiche le rattachement marchandise seulement pour les dépenses non communes. */
-function expCatSync(){ var cat=V("x_cat"); var w=document.getElementById("x_prodcat_wrap"); if(w) w.style.display=expIsCommon(cat)?'none':''; }
+/* Affiche le rattachement marchandise (dépenses non communes) ; pour les frais bancaires,
+   affiche le mois d'imputation et force le règlement par banque. */
+function expCatSync(){
+  var cat=V("x_cat");
+  var w=document.getElementById("x_prodcat_wrap"); if(w) w.style.display=expIsCommon(cat)?'none':'';
+  var isFB=(cat==='frais_bancaire');
+  var mw=document.getElementById("x_fb_month_wrap"); if(mw) mw.style.display=isFB?'':'none';
+  var m=document.getElementById("x_method");
+  if(m){ if(isFB){ m.value='banque'; m.setAttribute('disabled','disabled'); } else { m.removeAttribute('disabled'); } }
+  var cw=document.getElementById("x_caisse_wrap"); if(cw) cw.style.display=((m&&m.value)==='banque')?'none':'';
+}
 function repeatExpense(id){
   var x=S.expenses.find(function(e){return e.id===id;}); if(!x) return;
   expenseForm({category:x.category, label:x.label, amount:x.amount, method:payMethod(x), prod_category:x.prod_category, caisse:x.caisse});
@@ -2073,6 +2083,10 @@ async function saveExpense(){
   if(data.method==='caisse' && V("x_caisse")==='conakry') data.caisse='conakry'; /* lieu de caisse (colonne caisse à ajouter côté Supabase) */
   var pm=Math.max(1, Math.round(Number(V("x_prepaid"))||1));
   if(pm>1){ data.prepaid_months=pm; var ps=V("x_prepaid_start"); if(ps && ps.length>=7) data.prepaid_start=ps; } /* envoyé seulement si > 1 (colonnes à ajouter côté Supabase) */
+  if(data.category==='frais_bancaire'){ /* frais mensuels, réglés par banque et imputés au mois choisi */
+    data.method='banque'; delete data.caisse;
+    var fm=V("x_fb_month"); if(fm && fm.length>=7){ data.prepaid_months=1; data.prepaid_start=fm; }
+  }
   var r=await saveOp({type:'expense', table:'expenses', payload:data});
   finishEntry(r);
 }
