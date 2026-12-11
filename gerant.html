@@ -1229,6 +1229,12 @@ function renderHome(){
     h+='<button class="alert-cre" data-go="recouvrement"><span class="ac-ic">'+IC.coins+'</span>'
       +'<span class="ac-m"><span class="ac-t">Créances clients</span><span class="ac-s">Solde global à recouvrer</span>'
       +'<span class="ac-v tnum">'+money(du)+'</span></span><span class="ac-go">›</span></button>';
+    /* Avances des clients (reçu d'avance) — à ne pas confondre avec les créances */
+    h+='<button class="alert-cre" data-go="clients" style="margin-top:10px;background:linear-gradient(135deg,#EAF6EF 0%,#D4EDDD 100%);border-color:#BFE3CD">'
+      +'<span class="ac-ic" style="background:rgba(16,122,70,.15);color:var(--good)">'+IC.coins+'</span>'
+      +'<span class="ac-m"><span class="ac-t">Avances des clients</span><span class="ac-s" style="color:var(--good)">Reçu d\'avance · à déduire de leurs prochains achats</span>'
+      +'<span class="ac-v tnum" style="color:var(--good)">'+money(avancesTot)+'</span></span>'
+      +'<span class="ac-go" style="color:var(--good)">›</span></button>';
     /* Commandes à traiter */
     h+='<button class="flat-row" data-go="orders"><span class="fr-ic">'+IC.box+'</span><span class="fr-m">Commandes à traiter</span>'
       +'<span class="fr-c'+(nouvelles>0?' warn':'')+'">'+nouvelles+'</span><span class="fr-chev">›</span></button>';
@@ -1237,7 +1243,6 @@ function renderHome(){
     h+=dashCard("Stock", money(lv.total), "var(--green)", "stock", "valeur disponible", "var(--ink)");
     h+=dashCard("Dettes fournisseurs", money(dette), "var(--crit)", "suppliers", "à payer", (dette>0?"var(--crit)":"var(--good)"));
     h+=dashCard("Manque / Triage", money(lv.triageVal), "var(--crit)", "stock", (lv.triageKg>0?(rnd(lv.triageKg)+" kg perdus"):"aucun"), "var(--crit)");
-    h+=dashCard("Paiement en avance", money(avancesTot), "var(--gold)", "clients", (avancesTot>0?"reçu d'avance (clients)":"aucun"), (avancesTot>0?"var(--gold-deep,#A87C2E)":"var(--ink)"));
     h+='</div>';
     h+=fiscalPanel();
     return h;
