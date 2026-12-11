@@ -3939,12 +3939,12 @@ async function saveCashTransfer(){
 /* ===== RÉCOMPENSES ===== */
 function curYear(){ return String(new Date().getFullYear()); }
 function clientProductQty(clientId, productId){
-  return S.credits.filter(function(x){return x.client_id===clientId && x.product_id===productId && String(x.date||"").slice(0,4)===curYear();})
+  return S.credits.filter(function(x){return x.client_id===clientId && x.product_id===productId && rowEx(x)===curEx();})
     .reduce(function(a,x){return a+(Number(x.qty)||0);},0);
 }
 /* nombre de cadeaux déjà remis à un client pour une règle, cette année */
 function giftsRemis(clientId, ruleId){
-  return S.redemptions.filter(function(x){return x.client_id===clientId && x.rule_id===ruleId && String(x.date||"").slice(0,4)===curYear();})
+  return S.redemptions.filter(function(x){return x.client_id===clientId && x.rule_id===ruleId && rowEx(x)===curEx();})
     .reduce(function(a,x){return a+(Number(x.qty)||1);},0);
 }
 /* règles applicables à un client = selon les catégories (interfaces) du client */
@@ -3966,7 +3966,7 @@ function rewardsCard(clientId){
   var c=S.clients.find(function(x){return x.id===clientId;});
   var rules=rulesForClient(c);
   if(!rules.length) return '';
-  var h='<div class="card"><div class="card-h"><h3>Récompenses '+curYear()+'</h3></div>', any=false;
+  var h='<div class="card"><div class="card-h"><h3>Récompenses '+curEx()+'</h3></div>', any=false;
   rules.forEach(function(r){
     var p=prodById(r.product_id); if(!p) return; var cat=prodCat(p), unit=cat?cat.order_unit:'';
     var thr=Number(r.threshold_qty)||0; if(thr<=0) return;
@@ -4019,7 +4019,7 @@ async function saveGiftExpense(clientId, ruleId){
     await sb.from('expenses').insert({category:'recompense_client', exercice:curEx(), label:'Cadeau fidélité'+(r.gift_label?(' : '+r.gift_label):''), amount:unitVal*qty, date:d, method:'caisse',
       note:'Client : '+(c?c.full_name:'')+(p?(' · Produit : '+p.name):'')+' · '+qty+' cadeau(x)'});
   }
-  closeSheet(); toast(qty+" cadeau(x) remis ✓"); await refresh();
+  closeSheet(); toast(qty+" cadeau(x) remis ✓"); notifyClientPush(clientId, "Cadeau de fidélité 🎁", "Un cadeau de fidélité vous a été attribué. Merci de votre fidélité !"); await refresh();
 }
 function renderRewards(){
   var h='<button class="add-link" data-go="menu" style="margin:2px 0 12px">‹ Gestion</button>';
@@ -4368,7 +4368,7 @@ function entryForm(type,clientId){
   if(type==="pay"){
     openSheet('<h3>Nouveau paiement</h3>'+fld("Montant (FG)","number","e_amount","","0")
       +methodField("e_method","caisse")
-      +caisseField("e_caisse","gueckedou")
+      +caisseField("e_caisse","conakry")
       +'<div class="field"><label for="e_payprod">Produit concerné (facultatif)</label><select id="e_payprod">'+payProdOptions(clientId)+'</select></div>'
       +'<div class="field-row">'+fld("Date","date","e_date",t,"")+fld("Note","text","e_note","","(facultatif)")+'</div>'
       +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-saveentry="pay:'+clientId+'">Enregistrer</button></div>');
@@ -4794,6 +4794,7 @@ async function saveEntry(type,clientId){
     var rd=await saveOp({type:'deliv', table:'deliveries', payload:payload});
     await saveTriageFromSale(pid, cat, d);
     finishEntry(rd);
+    notifyClientPush(clientId, "Livraison enregistrée", "Une nouvelle livraison a été enregistrée sur votre compte Bouliedou.");
   } else if(type==="credit"){
     var pid2=V("e_prod")||null, p2=pid2?prodById(pid2):null, cat2=p2?prodCat(p2):null;
     var a=Number(V("e_amount"))||0; if(a<=0){ toast("Indiquez un montant."); return; }
@@ -4804,6 +4805,7 @@ async function saveEntry(type,clientId){
     var rc=await saveOp({type:'credit', table:'credits', payload:payload2});
     await saveTriageFromSale(pid2, cat2, d);
     finishEntry(rc);
+    notifyClientPush(clientId, "Nouvel achat à crédit", "Un achat de "+money(a)+" a été enregistré sur votre compte Bouliedou.");
   } else {
     var m=Number(V("e_amount"))||0; if(m<=0){ toast("Indiquez un montant."); return; }
     var payPayload={client_id:clientId,amount:m,note:V("e_note"),date:d,product_id:V("e_payprod")||null,method:V("e_method")||'caisse'};
