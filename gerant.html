@@ -802,6 +802,10 @@ function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year
 function exYears(){ var set={}; (S.exercices||[]).forEach(function(x){set[Number(x.year)]=1;}); [S.credits,S.payments,S.expenses,S.deliveries].forEach(function(a){(a||[]).forEach(function(x){var e=Number(x.exercice); if(e) set[e]=1;});}); set[curEx()]=1; return Object.keys(set).map(Number).sort(function(a,b){return b-a;}); }
 function clientOpening(c,y){ y=Number(y||curEx()); var o=(c&&c.openings)||{}; if(o[String(y)]!=null) return Number(o[String(y)])||0; return (y===baseEx() && c&&c.opening_debt!=null)?(Number(c.opening_debt)||0):0; }
 function openingDebtTotal(){ return S.clients.reduce(function(a,c){ return a+clientOpening(c,curEx()); },0); }
+/* Total réellement à recouvrer = somme des soldes DUS (positifs) par client.
+   L'avance d'un client ne diminue PAS ce total (elle est suivie à part). */
+function receivablesTotal(){ return S.clients.reduce(function(a,c){ return a+(totals(c.id).du||0); },0); }
+function clientAdvancesTotal(){ return S.clients.reduce(function(a,c){ return a+(totals(c.id).avance||0); },0); }
 function totals(id){ var cl=S.clients.find(function(x){return x.id===id;}); var sales=sum(exOf(by(S.credits,id)),'amount'), p=sum(exOf(by(S.payments,id)),'amount'); var op=clientOpening(cl,curEx()); var credit=op+sales; return {credit:credit,paye:p,du:Math.max(0,credit-p),avance:Math.max(0,p-credit),opening:op,sales:sales}; }
 /* --- dépenses réelles vs mouvements caisse↔banque --- */
 function isCashMove(x){ return x && x.category==='mouvement_cb'; }
@@ -1203,7 +1207,7 @@ function renderHome(){
     var amPer = amortCharge(per), loanIntPer = loanInterestCharge(per);
     var benefPer = caPer - achPer - depPer - amPer - loanIntPer;
     var margePer = margeTotal(per);
-    var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
+    var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=receivablesTotal();
     var lv=stockLevels(), dette=supplierDebtTotal();
     var avancesTot=S.clients.reduce(function(a,c){ return a+(totals(c.id).avance||0); },0);
     h+=exPill();
@@ -1321,7 +1325,7 @@ function productsWithCredits(){
 function clientHasProduct(clientId, pid){ return by(S.credits, clientId).some(function(x){return x.product_id===pid;}); }
 function renderClients(){
   var n=S.clients.length;
-  var du=Math.max(0, sum(exOf(S.credits),'amount')+openingDebtTotal()-sum(exOf(S.payments),'amount'));
+  var du=receivablesTotal();
   var h='<div class="cli-top"><h1>Clients</h1><span class="cli-count">'+n+'</span></div>';
   h+='<div class="search"><input id="searchInput" placeholder="Rechercher un client…" value="'+esc(search)+'"></div>';
   /* solde global à encaisser (mis en avant) */
@@ -3229,7 +3233,7 @@ function exportFullBackup(){
     S.loanPayments.slice().sort(_bd).forEach(function(x){ var l=(S.loans||[]).find(function(y){return y.id===x.loan_id;}); r.push([x.date,(l?l.lender:""),Math.round(Number(x.interest)||0),Math.round(Number(x.capital)||0),payMethod(x)]); }); }
 
   var tz=treasury('all'), lv=stockLevels(), lt=loansTotals();
-  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=receivablesTotal();
   sec("SOLDES À CE JOUR");
   r.push(["Poste","Montant"]);
   r.push(["Caisse (espèces)",Math.round(tz.caisse)]);
@@ -3616,7 +3620,7 @@ function syscoJournal(keys){
 function syscoBilan(){
   var tz=treasury('all'), lv=stockLevels();
   var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), paye=sum(exOf(S.payments),'amount');
-  var creances=Math.max(0,credit-paye);
+  var creances=receivablesTotal();
   var avances=S.clients.reduce(function(a,c){ var t=totals(c.id); return a+Math.max(0,t.paye-t.credit); },0);
   var immo=assetsTotals().net, stock=lv.total;
   var banquePos=Math.max(0,tz.banque), banqueNeg=Math.max(0,-tz.banque);
@@ -3642,7 +3646,7 @@ function renderAccountingExport(){
   h+='<div class="hint" style="margin:6px 0 6px;font-weight:700;color:var(--muted)">… ou un mois précis&nbsp;:</div>';
   h+='<div class="perbar">'+recentMonths(6).map(function(k){return '<button class="perchip'+(k===expMonth?' on':'')+'" data-expmonth="'+k+'">'+esc(monthLabel(k))+'</button>';}).join('')+'</div>';
   var keys=expMonthSet(), a=acctRange(keys);
-  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), paye=sum(exOf(S.payments),'amount'), du=Math.max(0,credit-paye);
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), paye=sum(exOf(S.payments),'amount'), du=receivablesTotal();
   var tz=treasury('all'), dette=supplierDebtTotal();
   h+='<div class="card"><div class="card-h"><h3>Compte de résultat — '+esc(expLabel())+'</h3></div><div class="items">'
     +pline("701 · Ventes de marchandises", a.ventes, "var(--good)")
@@ -3686,7 +3690,7 @@ function exportMonthCSV(){
     else if(!isCashMove(x)){ var pm=Math.max(1,Math.round(Number(x.prepaid_months)||1)); r.push([mo(x.date),"Dépense",x.date,"",catLabel(x.category),x.label||"",Math.round(Number(x.amount)||0),payMethod(x),(pm>1?("payé d'avance, étalé sur "+pm+" mois"+(x.prepaid_start?(" dès "+x.prepaid_start):"")):"")]); }
   });
   var tot=acctRange(keys), tz=treasury('all');
-  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount'));
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=receivablesTotal();
   r.push([]);
   r.push(["RÉSUMÉ PAR MOIS — "+expLabel()]);
   r.push(["Mois","Ventes","Achats march.","Charges","Amortissements","Intérêts emprunt","Bénéfice","Encaissé","Payé fourn.","Apports","Retraits"]);
@@ -3730,7 +3734,7 @@ function exportMonthCSV(){
 }
 function printAccounting(){
   var keys=expMonthSet(), a=acctRange(keys), tz=treasury('all');
-  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=Math.max(0,credit-sum(exOf(S.payments),'amount')), dette=supplierDebtTotal();
+  var credit=sum(exOf(S.credits),'amount')+openingDebtTotal(), du=receivablesTotal(), dette=supplierDebtTotal();
   var perMois='';
   if(keys.length>1){
     perMois='<h2>Détail par mois</h2><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="color:#6B7A70"><th style="text-align:left;padding:5px 6px;border-bottom:1px solid #E7E1CF">Mois</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Ventes</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Achats</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Charges</th><th style="text-align:right;padding:5px 6px;border-bottom:1px solid #E7E1CF">Bénéfice</th></tr>'
