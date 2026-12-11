@@ -798,7 +798,9 @@ function loanEx(l){ var e=Number(l&&l.exercice); if(e) return e; return Number(S
 function stkReal(x){ return rowEx(x) >= EX_ACTIONNAIRES; }
 function exStatus(y){ var r=(S.exercices||[]).find(function(x){return Number(x.year)===Number(y);}); return r?r.status:'ouvert'; }
 function exClosed(y){ return exStatus(y)==='cloture'; }
-function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year);}); return ys.length?Math.min.apply(null,ys):curEx(); }
+/* Premier exercice RÉEL (l'année test 2026 est isolée) : c'est à lui qu'est rattachée
+   la « dette antérieure » (opening_debt) saisie dans la fiche client. */
+function baseEx(){ var ys=(S.exercices||[]).map(function(x){return Number(x.year);}).filter(function(y){return y>=EX_ACTIONNAIRES;}); return ys.length?Math.min.apply(null,ys):EX_ACTIONNAIRES; }
 function exYears(){ var set={}; (S.exercices||[]).forEach(function(x){set[Number(x.year)]=1;}); [S.credits,S.payments,S.expenses,S.deliveries].forEach(function(a){(a||[]).forEach(function(x){var e=Number(x.exercice); if(e) set[e]=1;});}); set[curEx()]=1; return Object.keys(set).map(Number).sort(function(a,b){return b-a;}); }
 function clientOpening(c,y){ y=Number(y||curEx()); var o=(c&&c.openings)||{}; if(o[String(y)]!=null) return Number(o[String(y)])||0; return (y===baseEx() && c&&c.opening_debt!=null)?(Number(c.opening_debt)||0):0; }
 function openingDebtTotal(){ return S.clients.reduce(function(a,c){ return a+clientOpening(c,curEx()); },0); }
