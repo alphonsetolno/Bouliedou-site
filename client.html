@@ -543,7 +543,11 @@ function productsForMe(){
   if(ids.length) list=list.filter(function(p){return p.category_id && ids.indexOf(p.category_id)>=0;});
   return list;
 }
-function totals(){ var c=sum(S.credits), p=sum(S.payments); return {credit:c,paye:p,du:Math.max(0,c-p),avance:Math.max(0,p-c)}; }
+/* Dette antérieure (report) rattachée à l'exercice réel en cours — comme côté gérant. */
+function clientOpening(){ var y=clientCurEx(), o=(ME&&ME.openings)||{}; if(o[String(y)]!=null) return Number(o[String(y)])||0; return (y===EX_ACTIONNAIRES && ME && ME.opening_debt!=null)?(Number(ME.opening_debt)||0):0; }
+function exCredits(){ var y=clientCurEx(); return S.credits.filter(function(x){return rowEx(x)===y;}); }
+function exPayments(){ var y=clientCurEx(); return S.payments.filter(function(x){return rowEx(x)===y;}); }
+function totals(){ var op=clientOpening(); var c=op+sum(exCredits()), p=sum(exPayments()); return {credit:c,paye:p,du:Math.max(0,c-p),avance:Math.max(0,p-c),opening:op}; }
 function cartCount(){ var n=0; for(var k in CART){ n+=CART[k]; } return n; }
 function cartTotal(){ var t=0; for(var k in CART){ var p=S.products.find(function(x){return x.id===k;}); if(p) t+=CART[k]*unitPrice(p); } return t; }
 
@@ -582,7 +586,7 @@ function render(){
 }
 
 function renderHome(){
-  var t=totals();
+  var t=totals(); var ec=exCredits(), ep=exPayments();
   var h='<div class="hero"><div class="hi">Bonjour,</div><div class="nm">'+esc(ME.full_name||"Cher client")+'</div>'
     +(t.avance>0
         ? '<div class="lab">Avance en votre faveur</div><div class="solde ok tnum">'+money(t.avance)+'</div>'
@@ -590,6 +594,7 @@ function renderHome(){
     +'<div class="rule"></div><div class="split"><div class="cell"><div class="k">Total pris à crédit</div><div class="v tnum">'+money(t.credit)+'</div></div>'
     +'<div class="cell"><div class="k">Total payé</div><div class="v tnum">'+money(t.paye)+'</div></div></div></div>';
   if(t.avance>0){ h+='<div class="hint" style="margin:10px 0 0;line-height:1.5">Vous avez réglé d\'avance : ce montant sera déduit de vos prochains achats à crédit.</div>'; }
+  if(t.opening>0){ h+='<div class="hint" style="margin:10px 0 0;line-height:1.5">Dont <b>dette antérieure</b> (report) : '+money(t.opening)+'.</div>'; }
   h+='<button class="btn btn-gold btn-block" data-go="order" style="margin-top:16px">Passer une commande</button>';
   if(typeof pushSupported==='function' && pushSupported() && !pushEnabled()){
     h+='<button class="btn btn-green btn-block" data-push="1" style="margin-top:10px">🔔 Activer les notifications</button>';
@@ -598,13 +603,13 @@ function renderHome(){
   // dernières commandes
   // --- 3 dernières opérations par rubrique, « Voir tout » pour l'intégralité ---
   // (L'historique des commandes est dans l'onglet « Commandes ».)
-  h+=secHead("Marchandises prises à crédit", S.credits.length>3?"credits":null);
-  if(S.credits.length===0) h+='<div class="item-empty">Aucune.</div>';
-  else { h+='<div class="card"><div class="items">'; S.credits.slice(0,3).forEach(function(x){ h+=creditRow(x); }); h+='</div></div>'; }
+  h+=secHead("Marchandises prises à crédit", ec.length>3?"credits":null);
+  if(ec.length===0) h+='<div class="item-empty">Aucune.</div>';
+  else { h+='<div class="card"><div class="items">'; ec.slice(0,3).forEach(function(x){ h+=creditRow(x); }); h+='</div></div>'; }
 
-  h+=secHead("Mes paiements", S.payments.length>3?"payments":null);
-  if(S.payments.length===0) h+='<div class="item-empty">Aucun paiement enregistré.</div>';
-  else { h+='<div class="card"><div class="items">'; S.payments.slice(0,3).forEach(function(x){ h+=paymentRow(x); }); h+='</div></div>'; }
+  h+=secHead("Mes paiements", ep.length>3?"payments":null);
+  if(ep.length===0) h+='<div class="item-empty">Aucun paiement enregistré.</div>';
+  else { h+='<div class="card"><div class="items">'; ep.slice(0,3).forEach(function(x){ h+=paymentRow(x); }); h+='</div></div>'; }
   h+='<div class="section-h"><h2>Besoin d\'aide ?</h2></div>'+contactButtons();
   return h;
 }
@@ -624,16 +629,18 @@ function paymentRow(x){
 /* Historique complet d'une rubrique (depuis « Voir tout »). */
 function renderCreditsFull(){
   var h='<button class="add-link" data-go="home" style="margin:2px 0 12px">‹ Accueil</button>';
-  h+='<div class="view-title">Marchandises prises à crédit</div><p class="view-sub">'+S.credits.length+' opération(s).</p>';
-  if(S.credits.length===0) h+='<div class="item-empty">Aucune.</div>';
-  else { h+='<div class="card"><div class="items">'; S.credits.forEach(function(x){ h+=creditRow(x); }); h+='</div></div>'; }
+  var ec=exCredits();
+  h+='<div class="view-title">Marchandises prises à crédit</div><p class="view-sub">'+ec.length+' opération(s).</p>';
+  if(ec.length===0) h+='<div class="item-empty">Aucune.</div>';
+  else { h+='<div class="card"><div class="items">'; ec.forEach(function(x){ h+=creditRow(x); }); h+='</div></div>'; }
   return h;
 }
 function renderPaymentsFull(){
   var h='<button class="add-link" data-go="home" style="margin:2px 0 12px">‹ Accueil</button>';
-  h+='<div class="view-title">Mes paiements</div><p class="view-sub">'+S.payments.length+' paiement(s).</p>';
-  if(S.payments.length===0) h+='<div class="item-empty">Aucun paiement enregistré.</div>';
-  else { h+='<div class="card"><div class="items">'; S.payments.forEach(function(x){ h+=paymentRow(x); }); h+='</div></div>'; }
+  var ep=exPayments();
+  h+='<div class="view-title">Mes paiements</div><p class="view-sub">'+ep.length+' paiement(s).</p>';
+  if(ep.length===0) h+='<div class="item-empty">Aucun paiement enregistré.</div>';
+  else { h+='<div class="card"><div class="items">'; ep.forEach(function(x){ h+=paymentRow(x); }); h+='</div></div>'; }
   return h;
 }
 
@@ -797,8 +804,8 @@ function accountStatement(){
     +'<div class="sum"><div><span>Total pris à crédit</span><b>'+money(t.credit)+'</b></div>'
     +'<div><span>Total payé</span><b>'+money(t.paye)+'</b></div>'
     +'<div class="'+(t.avance>0?'adv':'due')+'"><span>'+(t.avance>0?'Avance en votre faveur':'Solde dû')+'</span><b>'+money(t.avance>0?t.avance:t.du)+'</b></div></div>'
-    +'<h2>Marchandises prises à crédit</h2><table><tr><th>Date</th><th>Détail</th><th class="r">Montant</th></tr>'+rows(S.credits,true)+'</table>'
-    +'<h2>Paiements</h2><table><tr><th>Date</th><th>Détail</th><th class="r">Montant</th></tr>'+rows(S.payments,false)+'</table>'
+    +'<h2>Marchandises prises à crédit</h2><table><tr><th>Date</th><th>Détail</th><th class="r">Montant</th></tr>'+rows(exCredits(),true)+'</table>'
+    +'<h2>Paiements</h2><table><tr><th>Date</th><th>Détail</th><th class="r">Montant</th></tr>'+rows(exPayments(),false)+'</table>'
     +'<div class="foot">Enta Marché, Commune de Tombolia, Conakry, Guinée · +224 623 01 08 18 · contact@bouliedou.com · www.bouliedou.com<br>Document informatif reflétant les opérations enregistrées à la date d\'édition.</div>'
     +'<div class="bar"><button class="print" onclick="window.print()">Imprimer / Enregistrer en PDF</button><button class="close" onclick="window.close()">Fermer</button></div>'
     +'</body></html>';
