@@ -1107,6 +1107,7 @@ function renderMenu(){
   if(admin){
     h+=sec("Société");
     h+='<button class="m-card" data-go="actionnaires"><span class="m-ic gold">'+(MENU_IC.profit||'')+'</span><span class="m-main"><span class="m-name">Actionnaires</span><span class="m-sub">Comptes, parts, dividendes & accès au portail</span></span><span class="m-chev">›</span></button>';
+    h+='<button class="m-card" data-secaccess="1"><span class="m-ic blue">'+(MENU_IC.activity||'')+'</span><span class="m-main"><span class="m-name">Accès secrétaire</span><span class="m-sub">Registre de contrôle en lecture seule · '+(secretaireActive()?'accès actif':'aucun accès')+'</span></span><span class="m-chev">›</span></button>';
   }
 
   if(admin){
@@ -2952,6 +2953,38 @@ function removeActAccess(id){
     toast("Accès retiré"); await refresh();
   });
 }
+function secretaireProfile(){ return (S.people||[]).find(function(p){return p.role==='secretaire';})||null; }
+function secretaireActive(){ var s=secretaireProfile(); return !!(s&&s.auth_user_id); }
+function secAccessForm(){
+  var s=secretaireProfile();
+  var active=secretaireActive();
+  openSheet('<h3>Accès secrétaire</h3>'
+    +'<p class="view-sub" style="margin:0 0 10px">La secrétaire dispose d\'un <b>registre en lecture seule</b> de toutes les opérations (achats, dépenses, recouvrements, ventes, livraisons, cadeaux…) avec le nom de la personne qui a saisi chaque opération. Elle ne peut rien modifier. Elle se connecte avec son téléphone et un code à 6 chiffres.</p>'
+    +fld("Téléphone","text","sec_phone",(s&&s.phone)||"","Ex : 622 00 00 00")
+    +fld("Code PIN (6 chiffres)","text","sec_code","","••••••")
+    +'<div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-green" data-secsavepin="1">'+(active?'Changer le PIN':'Créer l\'accès')+'</button></div>'
+    +(active?'<button class="btn btn-ghost btn-block" data-secrm="1" style="margin-top:8px">Retirer l\'accès</button>':''));
+}
+async function saveSecPin(){
+  if(needsOnline()) return;
+  var phone=normPhone(V("sec_phone")), pin=V("sec_code").replace(/\D/g,"");
+  if(phone.length<6){ toast("Numéro invalide."); return; }
+  if(pin.length<6){ toast("Le PIN doit avoir 6 chiffres."); return; }
+  toast("Enregistrement…");
+  var res=await sb.functions.invoke('secretaire-access',{ body:{ action:'set', phone:phone, pin:pin } });
+  var e=fnError(res); if(e){ toast("Erreur : "+e); return; }
+  closeSheet(); toast("Accès secrétaire enregistré ✓"); await refresh();
+}
+function removeSecAccess(){
+  if(needsOnline()) return;
+  openSheet('<h3>Retirer l\'accès ?</h3><p style="color:var(--muted);font-size:14px;margin:0 0 16px">La secrétaire ne pourra plus se connecter au registre. Aucune donnée n\'est supprimée.</p><div class="sheet-actions"><button class="btn btn-ghost" data-cancel="1">Annuler</button><button class="btn btn-danger" id="confRmSec">Retirer</button></div>');
+  document.getElementById("confRmSec").addEventListener("click",async function(){
+    closeSheet(); toast("…");
+    var res=await sb.functions.invoke('secretaire-access',{ body:{ action:'remove' } });
+    var e=fnError(res); if(e){ toast("Erreur : "+e); return; }
+    toast("Accès retiré"); await refresh();
+  });
+}
 function actDivForm(id){
   openSheet('<h3>Nouveau dividende</h3>'
     +fld("Montant (GNF)","number","ad_amount","","0")
@@ -4568,7 +4601,7 @@ function orderSheet(id){
 
 /* ===== EVENTS ===== */
 document.addEventListener("click",function(e){
-  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-margeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-rangertest],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss]");
+  var el=e.target.closest("[data-tab],[data-client],[data-back],[data-addclient],[data-editclient],[data-delclient],[data-addentry],[data-del],[data-order],[data-addprod],[data-editprod],[data-cancel],[data-saveclient],[data-saveentry],[data-saveprod],[data-delprod],[data-savestatus],[data-addcat],[data-editcat],[data-savecat],[data-delcat],[data-pin],[data-rmaccess],[data-savepin],[data-go],[data-addstock],[data-editstock],[data-savestock],[data-receivestock],[data-achemine],[data-saveachemine],[data-triage],[data-savetriage],[data-addexp],[data-saveexp],[data-profper],[data-homeper],[data-margeper],[data-anaper],[data-wa],[data-receiptpay],[data-wareceipt],[data-export],[data-addrule],[data-editrule],[data-saverule],[data-delrule],[data-pdfreceipt],[data-actfilter],[data-dlbackup],[data-bio],[data-push],[data-cashper],[data-cashxfer],[data-savecashxfer],[data-exyear],[data-exprint],[data-cloture],[data-giftgiven],[data-savegift],[data-resetclient],[data-editcredit],[data-saveeditcredit],[data-saveopening],[data-ordersale],[data-repeatexp],[data-supplierpay],[data-savesupplierpay],[data-ownermove],[data-saveownermove],[data-expmonth],[data-exportmonth],[data-exprintacc],[data-attach],[data-viewattach],[data-delattach],[data-addasset],[data-saveasset],[data-addloan],[data-saveloan],[data-loanedit],[data-loandel],[data-loanpay],[data-saveloanpay],[data-cfilter],[data-togglebal],[data-settheme],[data-cprod],[data-fullbackup],[data-pfnew],[data-rcnew],[data-pfadd],[data-pfdel],[data-pfgen],[data-rcgen],[data-pfedit],[data-rcedit],[data-pdfdl],[data-salsim],[data-actnew],[data-actsheet],[data-actedit],[data-actsave],[data-actpin],[data-actsavepin],[data-actrm],[data-actdivadd],[data-actdivsave],[data-actdivdel],[data-actdel],[data-actpub],[data-exswitch],[data-exset],[data-exnew],[data-rangertest],[data-toopen],[data-tosave],[data-rhexport],[data-rhwa],[data-rhdismiss],[data-secaccess],[data-secsavepin],[data-secrm]");
   if(!el) return; var d=el.dataset;
   if((d.del!==undefined||d.delclient!==undefined||d.delprod!==undefined||d.delcat!==undefined||d.delrule!==undefined)&&!isAdmin()){ toast("Suppression réservée au gérant principal."); return; }
   if(d.bio!==undefined){ toggleBio(); }
@@ -4607,6 +4640,9 @@ document.addEventListener("click",function(e){
   else if(d.actsave!==undefined){ saveActionnaire(d.actsave); }
   else if(d.actpin!==undefined){ actPinForm(d.actpin); }
   else if(d.actsavepin!==undefined){ saveActPin(d.actsavepin); }
+  else if(d.secaccess!==undefined){ secAccessForm(); }
+  else if(d.secsavepin!==undefined){ saveSecPin(); }
+  else if(d.secrm!==undefined){ removeSecAccess(); }
   else if(d.actrm!==undefined){ removeActAccess(d.actrm); }
   else if(d.actdivadd!==undefined){ actDivForm(d.actdivadd); }
   else if(d.actdivsave!==undefined){ saveActDiv(d.actdivsave); }
